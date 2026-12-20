@@ -709,7 +709,7 @@ class HospitalSubscriptionPayment(models.Model):
         if not self.receipt_number:
             from django.utils.timezone import localdate
 
-            from labsystem.numbering import save_with_number
+            from ternah_health.numbering import save_with_number
 
             prefix = f"TH-RCT-{localdate():%Y%m%d}-"
             return save_with_number(self, "receipt_number", prefix, lambda: super(HospitalSubscriptionPayment, self).save(*args, **kwargs))
@@ -746,7 +746,7 @@ class HospitalInvoice(models.Model):
         if not self.invoice_number:
             from django.utils.timezone import localdate
 
-            from labsystem.numbering import save_with_number
+            from ternah_health.numbering import save_with_number
 
             prefix = f"INV-{localdate():%Y%m%d}-"
             return save_with_number(self, "invoice_number", prefix, lambda: super(HospitalInvoice, self).save(*args, **kwargs))

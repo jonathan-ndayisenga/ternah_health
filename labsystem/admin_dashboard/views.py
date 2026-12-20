@@ -7,7 +7,7 @@ import re
 from xml.sax.saxutils import escape
 import zipfile
 
-from labsystem.safe_json import script_json
+from ternah_health.safe_json import script_json
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator

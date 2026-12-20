@@ -32,7 +32,7 @@ That means the next phase must be handled as a controlled platform expansion.
 
 At the time of writing, this repository is centered around:
 
-- a Django project package called `labsystem`,
+- a Django project package called `ternah_health`,
 - an active `lab` app,
 - a production deployment pattern already tied to GitHub and PostgreSQL/App Platform behaviors,
 - existing operational report data assumptions.
@@ -67,7 +67,8 @@ Keep the current Django project package and expand within the existing repositor
 
 ### Decision Detail
 
-Do not rename the live Django project from `labsystem` to `hms` during the first migration phase.
+Keep the Django app labels unchanged during the migration phase. The project package is now
+`ternah_health`; app directories such as `accounts`, `reception`, and `lab` remain unchanged.
 
 ### Why
 
@@ -80,7 +81,7 @@ Do not rename the live Django project from `labsystem` to `hms` during the first
 
 We keep:
 
-- `labsystem/` project package
+- `labsystem/` deploy source root containing the `ternah_health/` project package
 - `manage.py`
 
 And add new apps such as:

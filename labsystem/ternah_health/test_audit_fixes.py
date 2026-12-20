@@ -19,8 +19,8 @@ from admin_dashboard.models import (
     InventoryItem,
     Salary,
 )
-from labsystem.safe_json import script_json
-from labsystem.tenancy import scope_to_hospital
+from ternah_health.safe_json import script_json
+from ternah_health.tenancy import scope_to_hospital
 from reception.models import Patient, Payment, QueueEntry, Service, Visit, VisitService
 
 

@@ -31,7 +31,7 @@ from reception.workflow import (
 
 from .forms import ConsultationForm
 from .models import Consultation, LabRequest, Prescription, ServiceRequest
-from labsystem.tenancy import scope_to_hospital
+from ternah_health.tenancy import scope_to_hospital
 
 
 def doctor_role_required(view_func):

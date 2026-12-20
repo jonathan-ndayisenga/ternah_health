@@ -77,7 +77,7 @@ This project is already linked to:
 
 The project has now been prepared for deployment with the following changes:
 
-- `labsystem/labsystem/settings.py`
+- `labsystem/ternah_health/settings.py`
   - environment-driven secret key,
   - environment-driven debug mode,
   - environment-driven allowed hosts,
@@ -211,7 +211,7 @@ This removes the SQLite file from Git **without deleting your local copy**.
 
 ### Why App Platform data appears to change after redeploys
 
-If `DATABASE_URL` is missing, the project falls back to SQLite in `labsystem/labsystem/settings.py`.
+If `DATABASE_URL` is missing, the project falls back to SQLite in `labsystem/ternah_health/settings.py`.
 
 On DigitalOcean App Platform, the application filesystem is not persistent across redeployments. This means:
 
@@ -266,7 +266,7 @@ python manage.py collectstatic --noinput
 Run command:
 
 ```bash
-gunicorn --worker-tmp-dir /dev/shm labsystem.wsgi:application --workers 2 --bind 0.0.0.0:$PORT
+gunicorn --worker-tmp-dir /dev/shm ternah_health.wsgi:application --workers 2 --bind 0.0.0.0:$PORT
 ```
 
 ### Step 5 - HTTP port
@@ -423,7 +423,7 @@ Check these first:
 4. run command is exactly:
 
 ```bash
-gunicorn --worker-tmp-dir /dev/shm labsystem.wsgi:application --workers 2 --bind 0.0.0.0:$PORT
+gunicorn --worker-tmp-dir /dev/shm ternah_health.wsgi:application --workers 2 --bind 0.0.0.0:$PORT
 ```
 
 5. if you attached PostgreSQL, confirm `DATABASE_URL` is present,
@@ -509,7 +509,7 @@ python manage.py createsuperuser
 ### Gunicorn test run
 
 ```bash
-gunicorn labsystem.wsgi:application --bind 0.0.0.0:8000
+gunicorn ternah_health.wsgi:application --bind 0.0.0.0:8000
 ```
 
 If that works, stop it and create a systemd service.
@@ -532,7 +532,7 @@ User=root
 Group=www-data
 WorkingDirectory=/root/lumina_medical/labsystem
 EnvironmentFile=/root/lumina_medical/labsystem/.env
-ExecStart=/root/lumina_medical/labsystem/.venv/bin/gunicorn labsystem.wsgi:application --workers 3 --bind 127.0.0.1:8000
+ExecStart=/root/lumina_medical/labsystem/.venv/bin/gunicorn ternah_health.wsgi:application --workers 3 --bind 127.0.0.1:8000
 Restart=always
 
 [Install]
@@ -716,7 +716,7 @@ Check:
 
 ## 16. Files Added or Updated for Deployment
 
-- `labsystem/labsystem/settings.py`
+- `labsystem/ternah_health/settings.py`
 - `requirements.txt`
 - `labsystem/requirements.txt`
 - `.env.example`

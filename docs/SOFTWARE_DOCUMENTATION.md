@@ -31,7 +31,7 @@ This document describes the system as it currently stands: modules, key models, 
 - Hospital admin operations: users, services/prices, inventory, expenses, salaries.
 - Financials: receipts audit, cash drawer, bank statements, mobile money statements, three-way reconciliation.
 
-### `labsystem` (project)
+### `ternah_health` (Django project package)
 - Django settings, middleware, and global URL routing.
 
 ## 2) Tenant + Role Model

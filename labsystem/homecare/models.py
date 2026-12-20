@@ -183,7 +183,7 @@ class HomeCareContract(models.Model):
         if not self.terms_snapshot:
             self.terms_snapshot = self._snapshot()
         if not self.contract_number:
-            from labsystem.numbering import save_with_number
+            from ternah_health.numbering import save_with_number
 
             return save_with_number(self, "contract_number", self._number_prefix(), lambda: super(HomeCareContract, self).save(*args, **kwargs))
         super().save(*args, **kwargs)
@@ -236,7 +236,7 @@ class HomeCareReceipt(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.receipt_number:
-            from labsystem.numbering import save_with_number
+            from ternah_health.numbering import save_with_number
 
             return save_with_number(self, "receipt_number", self._number_prefix(), lambda: super(HomeCareReceipt, self).save(*args, **kwargs))
         super().save(*args, **kwargs)

@@ -4,7 +4,7 @@ from django.urls import include, path, re_path
 from django.views.generic.base import RedirectView
 
 from accounts.login_throttle import ThrottledAdminAuthenticationForm
-from labsystem.media_views import serve_media
+from ternah_health.media_views import serve_media
 
 # /admin/ gets the same brute-force lockout as the app's own sign-in pages.
 admin.site.login_form = ThrottledAdminAuthenticationForm

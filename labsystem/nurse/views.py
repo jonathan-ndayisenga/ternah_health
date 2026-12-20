@@ -18,7 +18,7 @@ from reception.workflow import close_competing_queue_entries, ensure_pending_que
 
 from .forms import NurseNoteForm, TriageForm
 from .models import NurseNote, NursingAdmission, NursingCareItem, NursingDose, ScanReport
-from labsystem.tenancy import scope_to_hospital
+from ternah_health.tenancy import scope_to_hospital
 
 
 def nurse_role_required(view_func):

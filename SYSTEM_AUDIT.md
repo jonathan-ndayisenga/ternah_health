@@ -28,13 +28,13 @@
 
 ## Fix status (updated 18 Nov 2026)
 
-All 34 findings now have fixes in the working tree; none are committed yet. Regression tests for the main ones are in [labsystem/test_audit_fixes.py](labsystem/labsystem/test_audit_fixes.py). New migrations: `accounts 0028`, `admin_dashboard 0019`, `finance 0002`, `reception 0036`.
+All 34 findings now have fixes in the working tree; none are committed yet. Regression tests for the main ones are in [ternah_health/test_audit_fixes.py](labsystem/ternah_health/test_audit_fixes.py). New migrations: `accounts 0028`, `admin_dashboard 0019`, `finance 0002`, `reception 0036`.
 
 | ID | Fix |
 |---|---|
 | C-1 | `is_staff` fallback removed. Lab work needs the lab role, hospital admin or the Lab group. Doctors get read-only report pages (`report_reader_required`), and POSTs to `visit_report` return 403 for them. |
-| C-2 | New [labsystem/tenancy.py](labsystem/labsystem/tenancy.py) `scope_to_hospital()` fails closed. All 41 sites in lab, doctor, nurse, ophthalmology and reception use it. |
-| C-3 / M-13 | Audit log renders with `|pprint` (escaped). All 26 chart JSON blobs go through [safe_json.py](labsystem/labsystem/safe_json.py) `script_json()`. |
+| C-2 | New [ternah_health/tenancy.py](labsystem/ternah_health/tenancy.py) `scope_to_hospital()` fails closed. All 41 sites in lab, doctor, nurse, ophthalmology and reception use it. |
+| C-3 / M-13 | Audit log renders with `|pprint` (escaped). All 26 chart JSON blobs go through [safe_json.py](labsystem/ternah_health/safe_json.py) `script_json()`. |
 | H-1 | Payment views lock the visit row (`select_for_update`). The form carries a one-time token, and the new unique `Payment.idempotency_key` stores it. |
 | H-2 | New `Visit.adjust_total()`: a single `UPDATE … SET total = GREATEST(total + x, 0)`. All 16 read-modify-write sites converted. |
 | H-3 | New `finance.PostingFailure` model. Failures are recorded instead of only logged, a missing account now raises, the finance dashboard shows a banner with **Retry postings**, and there is a `manage.py retry_ledger_postings` command. |
@@ -43,7 +43,7 @@ All 34 findings now have fixes in the working tree; none are committed yet. Regr
 | H-6 | Expired batches are excluded from `available_batches`, `available_dispense_quantity` and `consume_stock`. New `expired_quantity` property. |
 | H-7 | Visit edit is refused once the doctor or pharmacy has added lines, or money has been taken. |
 | H-8 / H-9 | `DEBUG` defaults off under gunicorn. Boot is refused with the dev secret key, or with no real `DATABASE_URL` (SQLite only for local `manage.py`, the `collectstatic` build, or `DJANGO_ALLOW_SQLITE=1`). |
-| M-1 / M-6 | New [labsystem/numbering.py](labsystem/labsystem/numbering.py) takes the numeric maximum and retries on collision. Used for subscription receipts and invoices, home-care contracts and receipts, and journal references. |
+| M-1 / M-6 | New [ternah_health/numbering.py](labsystem/ternah_health/numbering.py) takes the numeric maximum and retries on collision. Used for subscription receipts and invoices, home-care contracts and receipts, and journal references. |
 | M-2 / M-3 | New `open_drawer_for()` and `mirror_cash()`. Drawer creation is serialised per hospital, and closed drawers are never changed: corrections go into an open drawer. |
 | M-4 | Deleting a payment unlinks its statement lines instead of deleting them. |
 | M-5 | A visit with payments can't be deleted. A user with salary or payment history is deactivated instead of deleted. `Salary.employee` is now PROTECT. |
@@ -68,10 +68,10 @@ All 34 findings now have fixes in the working tree; none are committed yet. Regr
 
 | Property | Verdict | Evidence |
 |---|---|---|
-| **Atomicity** | ⚠️ Partial | `ATOMIC_REQUESTS` is **not** set ([settings.py](labsystem/labsystem/settings.py)). About 40 views carry `@transaction.atomic` (most of reception, nurse, doctor writes). These do **not**: `journal_entry_create`, `opening_balances`, `expense_delete` ([finance/views.py](labsystem/finance/views.py)), most of `admin_dashboard` (13 atomic blocks across 4,156 lines), and the multi-write `save()` overrides on `Payment` and `Expense`. Outside an atomic view, a crash between writes leaves half-written data. The finance ledger is **non-atomic on purpose**: every auto-post runs in its own savepoint, and its exception is logged and discarded ([finance/signals.py:20-25](labsystem/finance/signals.py#L20-L25)). A payment can therefore commit while its journal entry does not. |
+| **Atomicity** | ⚠️ Partial | `ATOMIC_REQUESTS` is **not** set ([settings.py](labsystem/ternah_health/settings.py)). About 40 views carry `@transaction.atomic` (most of reception, nurse, doctor writes). These do **not**: `journal_entry_create`, `opening_balances`, `expense_delete` ([finance/views.py](labsystem/finance/views.py)), most of `admin_dashboard` (13 atomic blocks across 4,156 lines), and the multi-write `save()` overrides on `Payment` and `Expense`. Outside an atomic view, a crash between writes leaves half-written data. The finance ledger is **non-atomic on purpose**: every auto-post runs in its own savepoint, and its exception is logged and discarded ([finance/signals.py:20-25](labsystem/finance/signals.py#L20-L25)). A payment can therefore commit while its journal entry does not. |
 | **Consistency** | ❌ Weak | Almost no invariants exist at the database level. Missing: a unique `(hospital, date)` on `CashDrawer`; CHECK constraints on amounts ≥ 0; enforcement that journal entries balance (`JournalLine.clean()` never runs through `objects.create`, and `is_balanced()` is never enforced); a `sum(payments) ≤ total` rule. `Visit.total_amount` is a denormalised running total that about 20 call sites change by read-modify-write, and nothing recomputes it from `VisitService`. |
 | **Isolation** | ❌ Weak | PostgreSQL's default isolation is READ COMMITTED. `select_for_update` appears in only **3** places in the whole app: login throttle, `books.Sequence`, and `pharmacy.dispense`. Every other check-then-write (payments, bill totals, nursing doses, stock, receipt numbers, cash drawers, Books invoice allocations) can race. Concrete failures are listed under H-1, H-2, H-5 and M-1 to M-3. |
-| **Durability** | ⚠️ Config-dependent | PostgreSQL on DigitalOcean is durable. However, if `DATABASE_URL` is missing, or arrives as an unresolved `${db.DATABASE_URL}` placeholder, settings **silently fall back to SQLite** on the container's ephemeral disk ([settings.py:62-81](labsystem/labsystem/settings.py#L62-L81)). The app then boots and accepts data, and the next deploy erases it (H-9). |
+| **Durability** | ⚠️ Config-dependent | PostgreSQL on DigitalOcean is durable. However, if `DATABASE_URL` is missing, or arrives as an unresolved `${db.DATABASE_URL}` placeholder, settings **silently fall back to SQLite** on the container's ephemeral disk ([settings.py:62-81](labsystem/ternah_health/settings.py#L62-L81)). The app then boots and accepts data, and the next deploy erases it (H-9). |
 
 **Bottom line:** the database engine is ACID, but the application layer gives up atomicity on purpose for the ledger and gives up isolation by accident almost everywhere money or stock changes.
 
@@ -93,7 +93,7 @@ All 34 findings now have fixes in the working tree; none are committed yet. Regr
 
 The pattern is `if hospital and role != "superadmin": qs = qs.filter(hospital=hospital)`. When `hospital` is `None`, the queryset stays **unfiltered across all tenants**.
 
-**Failure scenario:** an Owner (`role="owner"`, `hospital=None`, `is_staff=True`) who has not yet picked a branch has `request.hospital = None` ([middleware.py](labsystem/labsystem/middleware.py) `HospitalMiddleware`). Because of C-1 they pass `staff_required`. Opening `/lab/queue/` lists **every hospital's** lab patients. Changing the ID in `report_detail`, `visit_report` or `enter_result` reads and **writes** other organisations' patient results. This is a cross-tenant PHI breach.
+**Failure scenario:** an Owner (`role="owner"`, `hospital=None`, `is_staff=True`) who has not yet picked a branch has `request.hospital = None` ([middleware.py](labsystem/ternah_health/middleware.py) `HospitalMiddleware`). Because of C-1 they pass `staff_required`. Opening `/lab/queue/` lists **every hospital's** lab patients. Changing the ID in `report_detail`, `visit_report` or `enter_result` reads and **writes** other organisations' patient results. This is a cross-tenant PHI breach.
 
 **Fix:** fail closed with `if hospital is None and not superadmin: return qs.none()` (or 403). Put it in one shared helper and use that everywhere.
 
@@ -183,7 +183,7 @@ The total is recomputed from **only the services in the reception form**, and th
 **Fix:** only touch lines that reception itself added. Refuse to edit when other departments have added lines.
 
 ### H-8 · Production defaults are unsafe (`DEBUG=True`, known secret key)
-**Where:** [settings.py:92-101](labsystem/labsystem/settings.py#L92-L101)
+**Where:** [settings.py:92-101](labsystem/ternah_health/settings.py#L92-L101)
 
 `DEBUG` defaults to **True**. The secret-key guard only runs `if not DEBUG`.
 
@@ -192,7 +192,7 @@ The total is recomputed from **only the services in the reception form**, and th
 **Fix:** use `DEBUG = env_bool("DJANGO_DEBUG", False)`, and always require `DJANGO_SECRET_KEY` unless an explicit `DJANGO_DEV=1` is set.
 
 ### H-9 · Silent fallback to ephemeral SQLite in production
-**Where:** [settings.py:62-81](labsystem/labsystem/settings.py#L62-L81)
+**Where:** [settings.py:62-81](labsystem/ternah_health/settings.py#L62-L81)
 
 A missing `DATABASE_URL`, or an unresolved `${db.DATABASE_URL}` placeholder, falls back to `db.sqlite3` instead of failing. On App Platform the disk is wiped on every deploy, as the project's own comment on media storage notes.
 
@@ -213,7 +213,7 @@ A missing `DATABASE_URL`, or an unresolved `${db.DATABASE_URL}` placeholder, fal
 | M-5 | **Cascade deletes skip side effects** | [reception/views.py:1674](labsystem/reception/views.py#L1674) `visit_delete`; [admin_dashboard/views.py:1411](labsystem/admin_dashboard/views.py#L1411) `delete_user` | `visit_delete` does not check for existing payments. A queryset/cascade delete skips the `Payment.delete()` override, so no balance resync runs and the `CashTransaction` (SET_NULL) stays in the drawer pointing at nothing. `delete_user` hard-deletes, and `Salary.employee` is `CASCADE`, so **the employee's salary history is erased**. Block both deletes when money exists, and deactivate users instead of deleting them. |
 | M-6 | **Journal reference numbers break after 9,999 per day across the whole platform** | [finance/models.py:157-175](labsystem/finance/models.py#L157-L175) | References look like `JNL-YYYYMMDD-NNNN`, and `order_by("-reference")` sorts them as strings, so `…-10000` sorts below `…-9999`. After 9,999 entries in one day (all tenants share one counter, and reversals count too), every new entry collides. Its IntegrityError is swallowed by H-3, so the ledger stops posting until midnight. Use a `Sequence` row or per-hospital numbers. |
 | M-7 | **Manual journal entries and opening balances are not atomic and can be posted twice** | [finance/views.py:261-309](labsystem/finance/views.py#L261-L309), [finance/views.py:1001-1064](labsystem/finance/views.py#L1001-L1064) | No `@transaction.atomic`: if the second line fails, a one-sided entry remains. `opening_balances` can be posted repeatedly, doubling the opening position. A non-numeric account ID or a bad date returns a 500 instead of a form error. |
-| M-8 | **UTC dates are used where local (Kampala) dates are meant** | [finance/posting.py:194](labsystem/finance/posting.py#L194), [finance/posting.py:234](labsystem/finance/posting.py#L234), [reception/models.py:804](labsystem/reception/models.py#L804), [admin_dashboard/views.py:1097](labsystem/admin_dashboard/views.py#L1097), [middleware.py:76](labsystem/labsystem/middleware.py#L76), `date.today()` and `now().strftime` in 10+ places | `USE_TZ=True` means `aware_dt.date()` gives the UTC date. A payment at 01:30 EAT on the 19th is journaled, receipt-stamped and charted on the **18th**, so daily revenue does not match the daily cash drawer (which correctly uses `localdate`). Subscriptions also expire 3 hours late. Use `timezone.localdate(dt)` everywhere. |
+| M-8 | **UTC dates are used where local (Kampala) dates are meant** | [finance/posting.py:194](labsystem/finance/posting.py#L194), [finance/posting.py:234](labsystem/finance/posting.py#L234), [reception/models.py:804](labsystem/reception/models.py#L804), [admin_dashboard/views.py:1097](labsystem/admin_dashboard/views.py#L1097), [middleware.py:76](labsystem/ternah_health/middleware.py#L76), `date.today()` and `now().strftime` in 10+ places | `USE_TZ=True` means `aware_dt.date()` gives the UTC date. A payment at 01:30 EAT on the 19th is journaled, receipt-stamped and charted on the **18th**, so daily revenue does not match the daily cash drawer (which correctly uses `localdate`). Subscriptions also expire 3 hours late. Use `timezone.localdate(dt)` everywhere. |
 | M-9 | **Hospital admins can rename lab categories shared by every hospital** | [lab/views_catalog.py:223](labsystem/lab/views_catalog.py#L223), [lab/views_catalog.py:271](labsystem/lab/views_catalog.py#L271) | `ServiceCategory` and `SpecimenType` are platform-wide models, but `catalog_admin_required` lets any hospital admin edit them, so one tenant's rename shows up in every tenant's catalog. Deleting a specimen type that is in use raises an unhandled `ProtectedError` (500). Restrict these edits to superadmins. |
 | M-10 | **Removing services can leave an invisible credit** | [reception/views.py:2042](labsystem/reception/views.py#L2042), [doctor/views.py:849](labsystem/doctor/views.py#L849), [doctor/views.py:895](labsystem/doctor/views.py#L895) | If a service is removed after a partial payment, the total can drop below the amount paid. `balance_due` clamps to 0, and no refund or credit is recorded, so the patient's overpayment disappears. Block the removal, or record a credit or refund. |
 | M-11 | **Books invoice payments can over-allocate** | [books/document_models.py:543](labsystem/books/document_models.py#L543) `Payment.record` | The method is atomic, but the invoice row is not locked, so two payments recorded at once both pass `amount ≤ invoice.balance`. Lock the invoices with `select_for_update` before checking. |

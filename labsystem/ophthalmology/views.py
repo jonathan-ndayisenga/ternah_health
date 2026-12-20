@@ -8,7 +8,7 @@ from reception.models import Visit
 
 from .constants import APD_GRADES, DISTANCE_VA, EYES, MOODS, NEAR_VA, PUPIL_REACTIONS, PUPIL_SHAPES, REFRACTION_METHODS
 from .exam import save_base_refraction
-from labsystem.tenancy import scope_to_hospital
+from ternah_health.tenancy import scope_to_hospital
 
 
 @doctor_role_required

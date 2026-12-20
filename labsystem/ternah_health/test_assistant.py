@@ -10,7 +10,7 @@ from django.utils import timezone
 from accounts.models import AssistantQuestion, Hospital, HospitalModuleSubscription, Module, User
 from books.assistant_topics import assistant as books_assistant
 from books.models import Account, Client, CompanySettings, Expense, Invoice, Payment, Product
-from labsystem.assistant import parse_period
+from ternah_health.assistant import parse_period
 
 TODAY = date(2026, 11, 5)
 

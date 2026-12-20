@@ -7,7 +7,7 @@ from decimal import Decimal
 from django.db.models import Count, Q, Sum
 from django.urls import reverse
 
-from labsystem.assistant import Assistant, Entity, Topic, answer, match_names, money
+from ternah_health.assistant import Assistant, Entity, Topic, answer, match_names, money
 
 from . import insights, reports
 from .document_models import Client, ClientProduct, Expense, Invoice, Payment, Product

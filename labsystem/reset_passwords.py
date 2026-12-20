@@ -1,7 +1,7 @@
 import os
 import django
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'labsystem.settings')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ternah_health.settings')
 django.setup()
 
 # Sets well-known accounts to a known password: for a local SQLite copy only.

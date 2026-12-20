@@ -773,7 +773,7 @@ def journal_list(request):
 
 @books_staff_required
 def assistant_ask(request):
-    from labsystem.assistant_views import run
+    from ternah_health.assistant_views import run
     from .assistant_topics import assistant
     return run(request, assistant, "books")
 

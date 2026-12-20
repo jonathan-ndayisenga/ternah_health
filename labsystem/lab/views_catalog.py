@@ -52,7 +52,7 @@ from .models import (
 )
 from .services_next import clone_lab_test
 from .views import get_active_hospital, staff_required
-from labsystem.tenancy import scope_to_hospital
+from ternah_health.tenancy import scope_to_hospital
 
 
 RESULT_TYPE_NOTES = {

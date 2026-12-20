@@ -1,7 +1,7 @@
 import os
 import django
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'labsystem.settings')
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ternah_health.settings')
 django.setup()
 
 from accounts.models import User

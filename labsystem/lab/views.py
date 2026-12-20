@@ -3,7 +3,7 @@ import json
 from datetime import date
 from decimal import Decimal
 
-from labsystem.safe_json import script_json
+from ternah_health.safe_json import script_json
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.exceptions import PermissionDenied, ValidationError as DjangoValidationError
@@ -37,7 +37,7 @@ from .models import LabConsumable, LabReport
 from .models import DefinedOption, LabOrder, LabResult, LabTest, OrderStage, ResultType, Sex
 from .guards import release_visit_service_for_lab
 from .services_next import amend_result, hydrate_entry_form, save_results
-from labsystem.tenancy import scope_to_hospital
+from ternah_health.tenancy import scope_to_hospital
 
 
 def _lab_access_ok(user):

@@ -58,7 +58,7 @@ labsystem/
 ### 2.1 Multi-tenancy
 
 - Tenant root model: `accounts.Hospital`
-- Tenant middleware: `labsystem.middleware.HospitalMiddleware`
+- Tenant middleware: `ternah_health.middleware.HospitalMiddleware`
   - Sets `request.hospital` by subdomain (production) or by `request.user.hospital` (local/dev).
 
 ### 2.2 Authentication

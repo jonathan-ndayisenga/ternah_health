@@ -679,7 +679,7 @@ def csrf_failure(request, reason="", template_name="errors/csrf_failure.html"):
 
 @login_required
 def assistant_ask(request):
-    from labsystem.assistant_views import run
+    from ternah_health.assistant_views import run
     from .assistant_topics import assistant
     hospital = getattr(request, "hospital", None)
     if hospital is None:

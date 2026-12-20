@@ -602,7 +602,7 @@ python manage.py loaddata lumina-data.json
 2. Set SECRET_KEY in environment
 3. Set DEBUG=False
 4. Run `python manage.py collectstatic --noinput`
-5. Deploy with gunicorn: `gunicorn labsystem.wsgi`
+5. Deploy with gunicorn: `gunicorn ternah_health.wsgi`
 
 ---
 
@@ -643,7 +643,7 @@ python manage.py loaddata lumina-data.json
 | Report Display | [templates/lab/report_detail.html](templates/lab/report_detail.html) |
 | Print Layout | [templates/lab/report_print.html](templates/lab/report_print.html) |
 | Report List/Dashboard | [templates/lab/report_list.html](templates/lab/report_list.html) |
-| Startup Config | [labsystem/settings.py](labsystem/settings.py) |
+| Startup Config | [ternah_health/settings.py](ternah_health/settings.py) |
 
 ---
 

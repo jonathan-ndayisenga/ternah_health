@@ -167,7 +167,7 @@ class JournalEntry(models.Model):
         # Next number after the highest one used today, worked out as a number
         # (a text sort put "-10000" below "-9999", after which every entry
         # that day collided). Two saves racing for one number retry.
-        from labsystem.numbering import save_with_number
+        from ternah_health.numbering import save_with_number
 
         prefix = f"JNL-{timezone.localdate():%Y%m%d}-"
         return save_with_number(self, "reference", prefix, lambda: super(JournalEntry, self).save(*args, **kwargs))

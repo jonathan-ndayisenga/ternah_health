@@ -40,7 +40,7 @@ from .workflow import (
     terminate_visit_workflow,
     user_can_admin_override,
 )
-from labsystem.tenancy import scope_to_hospital
+from ternah_health.tenancy import scope_to_hospital
 
 
 def reception_role_required(view_func):

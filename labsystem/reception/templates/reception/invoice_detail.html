@@ -14,6 +14,7 @@
         </div>
         <div class="flex flex-wrap gap-2">
             <a href="{% url 'patient_visits' visit.patient_id %}?visit={{ visit.pk }}" class="btn btn-secondary btn-sm">Back to Visit</a>
+            <a href="{% url 'print_invoice' visit.pk %}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">Download / Print Invoice</a>
             <a href="{% url 'complete_visit' visit.pk %}" class="btn btn-primary btn-sm">Record Payment</a>
         </div>
     </div>

@@ -1849,6 +1849,37 @@ def invoice_detail(request, visit_id):
 
 
 @reception_role_required
+@xframe_options_sameorigin
+def print_invoice(request, visit_id):
+    """Printable invoice page; browsers can print it or save it as a PDF."""
+    hospital = get_active_hospital(request)
+    visit = get_object_or_404(
+        Visit.objects.select_related("patient", "hospital").prefetch_related(
+            "visit_services__service", "payments"
+        ),
+        pk=visit_id,
+        hospital=hospital,
+    )
+    invoice = ensure_invoice(visit, request.user)
+    visit_services = visit.visit_services.exclude(
+        service__category=Service.CATEGORY_PHARMACY
+    ).select_related("service").order_by("created_at", "id")
+    return render(
+        request,
+        "reception/invoice_print.html",
+        {
+            "hospital": hospital,
+            "visit": visit,
+            "invoice": invoice,
+            "visit_services": visit_services,
+            "payments": invoice.payments.select_related("recorded_by").order_by("-paid_at", "-id"),
+            "total_paid": invoice.total_paid,
+            "balance_due": invoice.balance_due,
+        },
+    )
+
+
+@reception_role_required
 @transaction.atomic
 def complete_visit(request, visit_id):
     hospital = get_active_hospital(request)

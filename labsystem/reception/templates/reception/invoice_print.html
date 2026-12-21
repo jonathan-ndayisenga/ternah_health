@@ -1,0 +1,208 @@
+{% load static reception_extras %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ hospital.name }} - Invoice {{ invoice.invoice_number }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+    @page thermal58 { size: 58mm 297mm; margin: 0; }
+    @page thermal80 { size: 80mm 297mm; margin: 0; }
+    @page a4page { size: A4; margin: 12mm; }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { background: #fff; color: #15202E; font-family: 'Hanken Grotesk', -apple-system, 'Segoe UI', sans-serif; }
+
+    .sheet { display: flex; flex-direction: column; height: 100%; max-width: 440px; margin: 0 auto; }
+    .sheet-head { position: relative; padding: 20px 56px 0 20px; }
+    .sheet-title { font-size: 18px; font-weight: 600; }
+    .sheet-subtitle { margin-top: 2px; font-size: 14px; color: #5B6472; }
+    .sheet-close { position: absolute; top: 14px; right: 14px; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 8px; color: #5B6472; text-decoration: none; }
+    .sheet-close:hover { background: #F4F3EF; color: #15202E; }
+    .sheet-body { flex: 1; overflow-y: auto; padding: 20px; }
+    .field label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+    .field select { width: 100%; height: 40px; padding: 0 12px; border: 1px solid #E4E2DB; border-radius: 8px; background: #fff; color: inherit; font: inherit; font-size: 14px; }
+    .sheet a:focus-visible, .sheet button:focus-visible, .field select:focus-visible { outline: 2px solid #15202E; outline-offset: 2px; }
+
+    /* Keep the invoice shell on the same receipt tokens: Hanken Grotesk for
+       the screen/A4 document, black compact roll output, and the same slate
+       controls and borders used by payment_receipt.html. */
+    .invoice-roll { margin: 20px auto 0; font-family: 'Courier New', Courier, monospace; font-size: 12px; line-height: 1.55; text-align: center; color: #000; overflow-wrap: anywhere; }
+    body[data-paper-size="58mm"] .invoice-roll { width: 48mm; padding: 0 1mm; font-size: 10px; page: thermal58; }
+    body[data-paper-size="80mm"] .invoice-roll { width: 72mm; padding: 0 1mm; page: thermal80; }
+    body[data-paper-size="a4"] .invoice-roll { display: none; }
+    body:not([data-paper-size="a4"]) .a4-invoice { display: none; }
+    body[data-paper-size="a4"] .sheet { max-width: 860px; }
+
+    .invoice-roll .rule { border-top: 1px solid #E4E2DB; margin: 8px 0; }
+    .invoice-roll .row { display: flex; justify-content: space-between; gap: 8px; text-align: left; }
+    .invoice-roll .row span:first-child { flex: 1; min-width: 0; }
+    .invoice-roll .row span:last-child { flex: none; white-space: nowrap; text-align: right; }
+    .invoice-roll b { font-weight: 700; }
+
+    .a4-invoice { margin: 20px auto 0; padding: 14mm 14mm 10mm; background: #fff; border: 1px solid #E4E2DB; border-radius: 8px; color: #15202E; font-family: 'Hanken Grotesk', Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; page: a4page; }
+    .a4-invoice .print-header { border-bottom: 2px solid #15202E; }
+    .a4-contact { margin: -3mm 0 5mm; color: #5B6472; font-size: 9pt; line-height: 1.45; overflow-wrap: anywhere; }
+    .a4-info { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10mm; margin: 2mm 0 6mm; }
+    .a4-info dl { display: grid; grid-template-columns: auto 1fr; gap: 1.2mm 4mm; margin: 0; }
+    .a4-info dt { color: #5B6472; font-size: 9pt; text-transform: uppercase; letter-spacing: .04em; padding-top: .4mm; }
+    .a4-info dd { margin: 0; font-weight: 600; }
+    .a4-items { width: 100%; border-collapse: collapse; margin-bottom: 5mm; }
+    .a4-items th { text-align: left; font-size: 9pt; text-transform: uppercase; letter-spacing: .04em; color: #5B6472; border-bottom: 1.5px solid #15202E; padding: 2mm; }
+    .a4-items td { padding: 2mm; border-bottom: 1px solid #E4E2DB; vertical-align: top; }
+    .a4-items .num { width: 10mm; color: #5B6472; }
+    .a4-items .amt { text-align: right; white-space: nowrap; width: 38mm; }
+    .a4-bottom { display: flex; justify-content: space-between; align-items: flex-start; gap: 10mm; }
+    .a4-note { flex: 1; font-size: 9.5pt; color: #3A4554; }
+    .a4-totals { width: 82mm; border: 1.5px solid #15202E; border-radius: 4px; }
+    .a4-totals div { display: flex; justify-content: space-between; gap: 4mm; padding: 1.8mm 3mm; border-bottom: 1px solid #E4E2DB; }
+    .a4-totals div:last-child { border-bottom: 0; }
+    .a4-totals .total { font-size: 13pt; font-weight: 700; background: #F4F3EF; }
+    .a4-totals .due { font-weight: 700; }
+    .a4-payments { width: 100%; border-collapse: collapse; margin: 7mm 0 0; font-size: 9pt; }
+    .a4-payments th { text-align: left; color: #5B6472; border-bottom: 1px solid #15202E; padding: 1.5mm 2mm; text-transform: uppercase; letter-spacing: .04em; }
+    .a4-payments td { padding: 1.5mm 2mm; border-bottom: 1px solid #E4E2DB; }
+    .a4-payments .amt { text-align: right; white-space: nowrap; }
+    .a4-payments thead { display: table-header-group; }
+    .a4-thanks { text-align: center; font-weight: 600; margin: 10mm 0 4mm; }
+    .a4-invoice .report-footer { text-align: center; border-top: 1px solid #E4E2DB; padding-top: 2mm; font-size: 8.5pt; color: #6b7280; }
+
+    .sheet-foot { padding: 12px 20px 20px; display: flex; flex-direction: column; gap: 8px; }
+    .btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 44px; border-radius: 8px; border: 1px solid #14233A; background: #14233A; color: #fff; font: inherit; font-size: 15px; font-weight: 600; text-decoration: none; cursor: pointer; }
+    .btn:hover { background: #22385A; }
+    .btn-quiet { background: #fff; color: #15202E; border-color: #E4E2DB; }
+    .btn-quiet:hover { background: #F4F3EF; }
+
+    @media print {
+        html, body { height: auto; }
+        .sheet-head, .field, .sheet-foot { display: none !important; }
+        .sheet, .sheet-body { display: block; height: auto; max-width: none; overflow: visible; padding: 0; }
+        .invoice-roll { margin: 0 auto; }
+        .a4-invoice { margin: 0; padding: 0; border: 0; border-radius: 0; }
+        body:not([data-paper-size="a4"]) .invoice-roll { font-weight: 700; }
+        .invoice-roll .rule { border-top-color: #000; }
+        .invoice-roll div, .a4-invoice tr, .a4-invoice .a4-totals, .a4-bottom, .a4-thanks, .a4-contact { break-inside: avoid; page-break-inside: avoid; }
+        .a4-items, .a4-payments { break-inside: auto; page-break-inside: auto; }
+        .a4-items thead, .a4-payments thead { display: table-header-group; }
+        .a4-items tr, .a4-payments tr { break-inside: avoid; page-break-inside: avoid; }
+    }
+</style>
+<link rel="stylesheet" href="{% static 'css/thermal-receipt.css' %}">
+</head>
+<body data-paper-size="80mm">
+<div class="sheet">
+    <div class="sheet-head">
+        <div class="sheet-title">Invoice / Bill</div>
+        <div class="sheet-subtitle">Print or save this invoice as PDF</div>
+        <a href="{% url 'invoice_detail' visit.pk %}" target="_top" class="sheet-close" aria-label="Close">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" d="M18 6 6 18M6 6l12 12" /></svg>
+        </a>
+    </div>
+
+    <div class="sheet-body">
+        <div class="field">
+            <label for="paperSizeSelect">Paper Size</label>
+            <select id="paperSizeSelect" data-paper-select onchange="document.body.setAttribute('data-paper-size', this.value)">
+                <option value="58mm">58mm (Small)</option>
+                <option value="80mm" selected>80mm (Standard)</option>
+                <option value="a4">A4 (Full Page)</option>
+            </select>
+        </div>
+
+        <div class="invoice-roll" data-receipt>
+            <div class="tr-title">{{ hospital.name|default:"LUMINA MEDICAL SERVICES"|upper }}</div>
+            {% if hospital.location %}<div>{{ hospital.location }}</div>{% endif %}
+            {% if hospital.phone_number %}<div>Tel: {{ hospital.phone_number }}</div>{% endif %}
+            {% if hospital.email %}<div>Email: {{ hospital.email }}</div>{% endif %}
+            <div class="rule"></div>
+            <div>INVOICE / BILL</div>
+            <div class="rule"></div>
+            <div>Invoice No : {{ invoice.invoice_number }}</div>
+            <div>Issued : {{ invoice.issued_at|date:"M j, Y, g:i A" }}</div>
+            <div>Patient : {{ visit.patient.name }}</div>
+            <div>Age/Sex : {{ visit.patient|age_at:visit.visit_date }} / {{ visit.patient.get_sex_display|slice:":1" }}</div>
+            <div>Visit : #{{ visit.id }} · {{ visit.visit_date|date:"M j, Y" }}</div>
+            <div class="rule"></div>
+            {% for item in visit_services %}
+            <div class="row"><span>{{ item.service.name }}</span><span>{% if item.is_charged %}{{ item.price_at_time|floatformat:"-2g" }}{% else %}{{ item.billing_label }}{% endif %}</span></div>
+            {% empty %}<div>(no services)</div>
+            {% endfor %}
+            <div class="rule"></div>
+            <div class="row"><span>Total</span><span>UGX {{ invoice.total_amount|floatformat:"-2g" }}</span></div>
+            <div class="row tr-big"><span>Paid to date</span><span>UGX {{ total_paid|floatformat:"-2g" }}</span></div>
+            <div class="row tr-big"><span>Amount due</span><span>UGX {{ balance_due|floatformat:"-2g" }}</span></div>
+            <div class="row"><span>Status</span><span>{{ invoice.status|title }}</span></div>
+            {% if payments %}
+            <div class="rule"></div>
+            <div>Payment references</div>
+            {% for payment in payments %}<div>{{ payment.receipt_number }} · UGX {{ payment.amount_paid|floatformat:"-2g" }}</div>{% endfor %}
+            {% endif %}
+            <div class="rule"></div>
+            <div><b>{% if balance_due == 0 %}Paid in full. {% else %}Please settle the balance. {% endif %}Thank you.</b></div>
+        </div>
+
+        <div class="a4-invoice">
+            {% with invoice_ref="Invoice "|add:invoice.invoice_number %}{% include "partials/print_header.html" with hospital=hospital print_title="INVOICE / BILL" print_subtitle=invoice_ref %}{% endwith %}
+            {% if hospital.phone_number or hospital.email %}<div class="a4-contact">{% if hospital.phone_number %}Phone: {{ hospital.phone_number }}{% endif %}{% if hospital.phone_number and hospital.email %} &nbsp;·&nbsp; {% endif %}{% if hospital.email %}Email: {{ hospital.email }}{% endif %}</div>{% endif %}
+            <div class="a4-info">
+                <dl>
+                    <dt>Invoice No</dt><dd>{{ invoice.invoice_number }}</dd>
+                    <dt>Issued</dt><dd>{{ invoice.issued_at|date:"j M Y, g:i A" }}</dd>
+                    <dt>Status</dt><dd>{{ invoice.status|title }}</dd>
+                </dl>
+                <dl>
+                    <dt>Patient</dt><dd>{{ visit.patient.name }}</dd>
+                    <dt>Age / Sex</dt><dd>{{ visit.patient|age_at:visit.visit_date }} / {{ visit.patient.get_sex_display }}</dd>
+                    <dt>Visit</dt><dd>#{{ visit.id }} · {{ visit.visit_date|date:"j M Y" }}</dd>
+                    {% if visit.patient.contact %}<dt>Contact</dt><dd>{{ visit.patient.contact }}</dd>{% endif %}
+                </dl>
+            </div>
+
+            <table class="a4-items">
+                <thead><tr><th class="num">#</th><th>Description</th><th class="amt">Amount (UGX)</th></tr></thead>
+                <tbody>
+                    {% for item in visit_services %}
+                    <tr><td class="num">{{ forloop.counter }}</td><td>{{ item.service.name }}{% if not item.is_charged %} <span style="color:#5B6472;">({{ item.billing_label }})</span>{% endif %}</td><td class="amt">{% if item.is_charged %}{{ item.price_at_time|floatformat:"-2g" }}{% else %}—{% endif %}</td></tr>
+                    {% empty %}<tr><td></td><td>(no services)</td><td></td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+
+            <div class="a4-bottom">
+                <div class="a4-note">This invoice is issued for the services recorded against the visit. Please retain it for your records.</div>
+                <div class="a4-totals">
+                    <div class="total"><span>Total</span><span>UGX {{ invoice.total_amount|floatformat:"-2g" }}</span></div>
+                    <div><span>Paid to date</span><span>UGX {{ total_paid|floatformat:"-2g" }}</span></div>
+                    <div class="due"><span>Amount due</span><span>UGX {{ balance_due|floatformat:"-2g" }}</span></div>
+                </div>
+            </div>
+
+            {% if payments %}
+            <table class="a4-payments">
+                <thead><tr><th>Receipt reference</th><th>Date</th><th>Method</th><th class="amt">Amount (UGX)</th></tr></thead>
+                <tbody>
+                    {% for payment in payments %}<tr><td>{{ payment.receipt_number }}</td><td>{{ payment.paid_at|date:"j M Y" }}</td><td>{{ payment.get_mode_display }}</td><td class="amt">{{ payment.amount_paid|floatformat:"-2g" }}</td></tr>{% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+
+            <div class="a4-thanks">{% if balance_due == 0 %}Paid in full. {% endif %}Thank you. Get well soon.</div>
+            {% include "partials/print_footer.html" with hospital=hospital %}
+        </div>
+    </div>
+
+    <div class="sheet-foot">
+        <a href="{% url 'invoice_detail' visit.pk %}" target="_top" class="btn btn-quiet">Back to Invoice</a>
+        <button type="button" onclick="window.print()" class="btn">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5h-2M6 14h12v7H6z" /></svg>
+            Print / Save as PDF
+        </button>
+    </div>
+</div>
+<script src="{% static 'js/thermal-print.js' %}"></script>
+</body>
+</html>

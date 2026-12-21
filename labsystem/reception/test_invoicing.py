@@ -59,6 +59,11 @@ class InvoiceFlowTests(TestCase):
         self.assertEqual(Payment.objects.filter(visit=self.visit).count(), 0)
         self.assertContains(response, invoice.invoice_number)
 
+        print_response = self.client.get(reverse("print_invoice", args=[self.visit.pk]))
+        self.assertEqual(print_response.status_code, 200)
+        self.assertContains(print_response, "Print / Save as PDF")
+        self.assertContains(print_response, invoice.invoice_number)
+
     def test_payment_settles_invoice_and_creates_receipt_link(self):
         self.client.get(reverse("invoice_detail", args=[self.visit.pk]))
         response = self.client.post(

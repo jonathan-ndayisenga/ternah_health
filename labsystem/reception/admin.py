@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Patient, Payment, QueueEntry, Service, Visit, VisitService
+from .models import Invoice, Patient, Payment, QueueEntry, Service, Visit, VisitService
 
 
 @admin.register(Patient)
@@ -40,7 +40,15 @@ class QueueEntryAdmin(admin.ModelAdmin):
 
 @admin.register(Payment)
 class PaymentAdmin(admin.ModelAdmin):
-    list_display = ("visit", "amount", "mode", "status", "paid_at", "recorded_by")
+    list_display = ("visit", "invoice", "amount", "mode", "status", "paid_at", "recorded_by")
     list_filter = ("status", "mode", "visit__hospital")
     search_fields = ("visit__patient__name",)
+
+
+@admin.register(Invoice)
+class InvoiceAdmin(admin.ModelAdmin):
+    list_display = ("invoice_number", "visit", "total_amount", "status", "issued_at", "issued_by")
+    list_filter = ("status", "visit__hospital")
+    search_fields = ("invoice_number", "visit__patient__name", "visit__hospital__name")
+    readonly_fields = ("invoice_number", "issued_at")
 

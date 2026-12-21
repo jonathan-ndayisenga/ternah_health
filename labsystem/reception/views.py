@@ -21,7 +21,7 @@ from doctor.models import Consultation, Prescription
 from finance.models import JournalEntry
 from lab.models import LabOrder, LabReport, LabSettings
 from .forms import CompleteVisitForm, PatientForm, QuickDispenseStartForm, VisitCreateForm
-from .models import Patient, Payment, QueueEntry, Service, Triage, Visit, VisitService
+from .models import Invoice, Patient, Payment, QueueEntry, Service, Triage, Visit, VisitService
 from .workflow import (
     results_ready_for_reception,
     active_package_visit_service,
@@ -61,6 +61,38 @@ def reception_role_required(view_func):
 
 def get_active_hospital(request):
     return getattr(request, "hospital", None) or getattr(request.user, "hospital", None)
+
+
+def ensure_invoice(visit, actor=None):
+    """Return the visit's bill, creating it from the current billable total.
+
+    Existing visits remain usable: their first visit of the new bill-first
+    workflow creates an invoice, while historical payments can remain linked
+    only to their visit.
+    """
+    invoice, created = Invoice.objects.get_or_create(
+        visit=visit,
+        defaults={
+            "total_amount": visit.total_amount,
+            "issued_by": actor,
+        },
+    )
+    # Receipts created before invoices were introduced still belong to this
+    # visit. Link them when the visit first gets an invoice so the invoice's
+    # paid and outstanding totals remain historically accurate.
+    Payment.objects.filter(visit=visit, invoice__isnull=True).update(invoice=invoice)
+    if invoice.status != Invoice.STATUS_VOID and invoice.total_paid <= 0:
+        changed = []
+        if invoice.total_amount != visit.total_amount:
+            invoice.total_amount = visit.total_amount
+            changed.append("total_amount")
+        if actor and invoice.issued_by_id != actor.pk:
+            invoice.issued_by = actor
+            changed.append("issued_by")
+        if changed:
+            invoice.save(update_fields=changed)
+    invoice.refresh_status()
+    return invoice
 
 
 def resolve_next_url(request, fallback_url):
@@ -1784,6 +1816,39 @@ def visit_terminate(request, visit_id):
 
 
 @reception_role_required
+def invoice_detail(request, visit_id):
+    """Show/issue the bill before reception records a receipt."""
+    hospital = get_active_hospital(request)
+    visit = get_object_or_404(
+        Visit.objects.select_related("patient", "hospital").prefetch_related(
+            "visit_services__service", "payments"
+        ),
+        pk=visit_id,
+        hospital=hospital,
+    )
+    invoice = ensure_invoice(visit, request.user)
+    visit_services = visit.visit_services.exclude(
+        service__category=Service.CATEGORY_PHARMACY
+    ).select_related("service").order_by("created_at", "id")
+    return render(
+        request,
+        "reception/invoice_detail.html",
+        {
+            "active_nav": "reception",
+            "dashboard_title": "Invoice",
+            "dashboard_intro": "Review the bill before recording a payment or printing a receipt.",
+            "hospital": hospital,
+            "visit": visit,
+            "invoice": invoice,
+            "visit_services": visit_services,
+            "payments": visit.payments.order_by("-paid_at", "-id"),
+            "total_paid": visit.total_paid,
+            "balance_due": visit.balance_due,
+        },
+    )
+
+
+@reception_role_required
 @transaction.atomic
 def complete_visit(request, visit_id):
     hospital = get_active_hospital(request)
@@ -1801,6 +1866,8 @@ def complete_visit(request, visit_id):
     if visit.status == Visit.STATUS_CANCELLED:
         messages.error(request, "This visit has been terminated and can no longer be billed or dispensed.")
         return redirect("patient_visits", patient_id=visit.patient_id)
+
+    invoice = ensure_invoice(visit, request.user)
     
     # SECURITY: Validate billing structure to prevent receptionist loopholes
     try:
@@ -1866,7 +1933,8 @@ def complete_visit(request, visit_id):
 
             payment = Payment(
                 visit=visit,
-                amount=visit.total_amount,
+                invoice=invoice,
+                amount=invoice.total_amount,
                 amount_paid=amount_paid,
                 mode=payment_mode,
                 bank_account=form.cleaned_data["bank_account"],
@@ -2029,6 +2097,7 @@ def complete_visit(request, visit_id):
             "dashboard_intro": "Record a payment for this visit. Partial payments are supported until the bill is fully settled.",
             "hospital": hospital,
             "visit": visit,
+            "invoice": invoice,
             "form": form,
             "total_paid": visit.total_paid,
             "balance_due": visit.balance_due,
@@ -2231,6 +2300,7 @@ def print_receipt(request, visit_id):
     )
     payments = visit.payments.select_related("bank_account", "mobile_account", "recorded_by").order_by("-paid_at", "-id")
     latest_payment = payments.first()
+    invoice = getattr(visit, "invoice", None)
     non_pharmacy_services = [
         vs for vs in visit.visit_services.all()
         if vs.service.category != Service.CATEGORY_PHARMACY
@@ -2245,6 +2315,7 @@ def print_receipt(request, visit_id):
             "hospital": visit.hospital,
             "total_paid": visit.total_paid,
             "balance_due": visit.balance_due,
+            "invoice": invoice,
             "non_pharmacy_services": non_pharmacy_services,
         },
     )
@@ -2270,6 +2341,7 @@ def print_payment_receipt(request, payment_id):
         visit__hospital=hospital,
     )
     visit = payment.visit
+    invoice = payment.invoice or getattr(visit, "invoice", None)
     payments = visit.payments.select_related("bank_account", "mobile_account", "recorded_by").order_by("-paid_at", "-id")
 
     from django.db.models import Q as _Q
@@ -2324,6 +2396,7 @@ def print_payment_receipt(request, payment_id):
             "hospital": visit.hospital,
             "visit": visit,
             "payment": payment,
+            "invoice": invoice,
             "payments": payments,
             "service_items": service_items,
             "drug_items": drug_items,

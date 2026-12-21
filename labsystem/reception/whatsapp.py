@@ -29,6 +29,7 @@ def build_receipt_message(payment, visit) -> str:
     return (
         f"*{hospital_name} — Receipt*\n"
         f"Receipt #: {payment.receipt_number}\n"
+        f"Invoice #: {getattr(getattr(payment, 'invoice', None), 'invoice_number', '-') }\n"
         f"Date: {paid_at}\n"
         f"Patient: {visit.patient.name}\n\n"
         f"*Services:*\n{services_block}\n\n"

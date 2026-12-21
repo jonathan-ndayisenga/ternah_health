@@ -122,6 +122,7 @@
             <div>Payment Receipt</div>
             <div class="rule"></div>
             <div>Receipt No : {{ payment.receipt_number }}</div>
+            {% if invoice %}<div>Invoice No : {{ invoice.invoice_number }}</div>{% endif %}
             <div>Date : {{ payment.paid_at|date:"M j, Y, g:i A" }}</div>
             <div>Patient : {{ visit.patient.name }}</div>
             <div>Age/Sex : {{ visit.patient|age_at:visit.visit_date }} / {{ visit.patient.get_sex_display|slice:":1" }} | Visit : #{{ visit.id }}</div>
@@ -149,10 +150,15 @@
 
         {# A4: a full-page receipt for an office printer. #}
         <div class="a4-receipt">
-            {% include "partials/print_header.html" with hospital=hospital print_title="Payment Receipt" print_subtitle=payment.receipt_number %}
+            {% if invoice %}
+                {% with invoice_ref="Invoice "|add:invoice.invoice_number %}{% include "partials/print_header.html" with hospital=hospital print_title="Payment Receipt" print_subtitle=invoice_ref %}{% endwith %}
+            {% else %}
+                {% include "partials/print_header.html" with hospital=hospital print_title="Payment Receipt" print_subtitle=payment.receipt_number %}
+            {% endif %}
             <div class="a4-info">
                 <dl>
                     <dt>Receipt No</dt><dd>{{ payment.receipt_number }}</dd>
+                    {% if invoice %}<dt>Invoice No</dt><dd>{{ invoice.invoice_number }}</dd>{% endif %}
                     <dt>Date paid</dt><dd>{{ payment.paid_at|date:"j M Y, g:i A" }}</dd>
                     <dt>Paid by</dt><dd>{{ payment.get_mode_display }}{% if payment.mode == "card" and payment.bank_account %} · {{ payment.bank_account }}{% elif payment.mode == "mobile_money" and payment.mobile_account %} · {{ payment.mobile_account }}{% endif %}</dd>
                     <dt>Received by</dt><dd>{% if payment.recorded_by %}{{ payment.recorded_by.get_full_name|default:payment.recorded_by.username }}{% else %}-{% endif %}</dd>

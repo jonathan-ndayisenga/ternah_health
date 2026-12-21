@@ -227,6 +227,9 @@
             {% if request.user.can_access_hospital_admin and visit.status != "completed" and visit.status != "cancelled" %}
                 <a href="{% url 'visit_terminate' visit.pk %}?next={{ request.get_full_path|urlencode }}" class="btn btn-danger btn-sm">Terminate</a>
             {% endif %}
+            {% if visit.status != "cancelled" %}
+                <a href="{% url 'invoice_detail' visit.pk %}" class="btn btn-primary btn-sm">{% if visit.status == "completed" %}View Bill{% else %}Open Invoice{% endif %}</a>
+            {% endif %}
             <a href="{% url 'complete_visit' visit.pk %}" class="btn btn-secondary btn-sm">Record Payment</a>
         </div>
 

@@ -1,0 +1,131 @@
+{% extends 'base.html' %}
+
+{% block title %}Invoice {{ invoice.invoice_number }} - Hospital EMR{% endblock %}
+{% block page_title %}Invoice {{ invoice.invoice_number }}{% endblock %}
+{% block page_subtitle %}Review this visit bill before recording payment.{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-text-muted">Patient billing</p>
+            <h2 class="mt-1 text-2xl font-bold text-text-main">{{ invoice.invoice_number }}</h2>
+            <p class="mt-1 text-sm text-text-muted">Issued {{ invoice.issued_at|date:"M d, Y H:i" }}</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <a href="{% url 'patient_visits' visit.patient_id %}?visit={{ visit.pk }}" class="btn btn-secondary btn-sm">Back to Visit</a>
+            <a href="{% url 'complete_visit' visit.pk %}" class="btn btn-primary btn-sm">Record Payment</a>
+        </div>
+    </div>
+
+    <div class="card border border-gray-200 bg-white">
+        <div class="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_280px] lg:items-stretch">
+            <div>
+                <div class="flex flex-wrap items-center gap-2">
+                    {% if invoice.status == "paid" %}
+                    <span class="inline-flex items-center rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">{{ invoice.status|title }}</span>
+                    {% elif invoice.status == "part_paid" %}
+                    <span class="inline-flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">Part Paid</span>
+                    {% elif invoice.status == "void" %}
+                    <span class="inline-flex items-center rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-800">{{ invoice.status|title }}</span>
+                    {% else %}
+                    <span class="inline-flex items-center rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800">{{ invoice.status|title }}</span>
+                    {% endif %}
+                    <span class="text-sm text-text-muted">Visit {{ visit.visit_date|date:"M d, Y H:i" }}</span>
+                </div>
+                <h3 class="mt-5 text-lg font-semibold text-text-main">{{ visit.patient.name }}</h3>
+                <div class="mt-3 grid grid-cols-1 gap-2 text-sm text-text-muted sm:grid-cols-2">
+                    <p><strong class="text-text-main">Age / Sex:</strong> {{ visit.patient.current_age }} / {{ visit.patient.get_sex_display }}</p>
+                    {% if visit.patient.contact %}<p><strong class="text-text-main">Contact:</strong> {{ visit.patient.contact }}</p>{% endif %}
+                    <p><strong class="text-text-main">Visit type:</strong> {{ visit.get_visit_type_display }}</p>
+                    <p><strong class="text-text-main">Hospital:</strong> {{ hospital.name }}</p>
+                </div>
+            </div>
+                {% if balance_due == 0 %}
+            <div class="flex flex-col justify-center rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-5">
+                <p class="text-xs font-semibold uppercase tracking-widest text-emerald-800">Amount due</p>
+                <p class="mt-2 text-3xl font-bold tracking-tight text-emerald-950">UGX {{ balance_due|default_if_none:invoice.total_amount|floatformat:"-2g" }}</p>
+                <p class="mt-2 text-sm font-semibold text-emerald-700">Paid in full</p>
+            </div>
+                {% else %}
+            <div class="flex flex-col justify-center rounded-xl border border-amber-200 bg-amber-50 px-5 py-5">
+                <p class="text-xs font-semibold uppercase tracking-widest text-amber-800">Amount due</p>
+                <p class="mt-2 text-3xl font-bold tracking-tight text-amber-950">UGX {{ balance_due|default_if_none:invoice.total_amount|floatformat:"-2g" }}</p>
+                <p class="mt-2 text-sm text-amber-800">Ready for payment</p>
+            </div>
+                {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="mb-4 flex items-center justify-between gap-3">
+            <div>
+                <h3 class="text-sm font-semibold text-text-main">Services on this invoice</h3>
+                <p class="mt-1 text-xs text-text-muted">The bill is based on services recorded for this visit.</p>
+            </div>
+            <span class="text-xs font-semibold uppercase tracking-widest text-text-muted">Invoice total</span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead>
+                    <tr>
+                        <th class="text-left">Service</th>
+                        <th class="text-left">Category</th>
+                        <th class="text-right">Amount</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                    {% for item in visit_services %}
+                    <tr>
+                        <td class="text-text-main">{{ item.service.name }}</td>
+                        <td class="text-text-muted">{{ item.service.get_category_display }}</td>
+                        <td class="text-right font-semibold text-text-main">{% if item.is_charged %}UGX {{ item.price_at_time|floatformat:"-2g" }}{% else %}{{ item.billing_label }}{% endif %}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="3" class="py-8 text-center text-text-muted">No services have been added to this visit yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="2" class="pt-4 text-right font-semibold text-text-main">Total bill</td>
+                        <td class="pt-4 text-right text-lg font-bold text-text-main">UGX {{ invoice.total_amount|floatformat:"-2g" }}</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div class="card">
+            <h3 class="text-sm font-semibold text-text-main">Payment summary</h3>
+            <dl class="mt-4 space-y-3 text-sm">
+                <div class="flex justify-between gap-4"><dt class="text-text-muted">Invoice total</dt><dd class="font-semibold text-text-main">UGX {{ invoice.total_amount|floatformat:"-2g" }}</dd></div>
+                <div class="flex justify-between gap-4"><dt class="text-text-muted">Paid to date</dt><dd class="font-semibold text-emerald-700">UGX {{ total_paid|default_if_none:0|floatformat:"-2g" }}</dd></div>
+                <div class="flex justify-between gap-4 border-t border-gray-200 pt-3"><dt class="font-semibold text-text-main">Balance due</dt><dd class="font-bold text-amber-800">UGX {{ balance_due|default_if_none:invoice.total_amount|floatformat:"-2g" }}</dd></div>
+            </dl>
+        </div>
+
+        <div class="card">
+            <h3 class="text-sm font-semibold text-text-main">Receipts issued</h3>
+            <div class="mt-4 space-y-3">
+                {% for payment in payments %}
+                <div class="flex items-start justify-between gap-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-3 text-sm">
+                    <div>
+                        <p class="font-semibold text-text-main">{{ payment.receipt_number }}</p>
+                        <p class="mt-1 text-xs text-text-muted">{{ payment.paid_at|date:"M d, Y H:i" }} · {{ payment.get_mode_display }}</p>
+                    </div>
+                    <p class="font-semibold text-emerald-700">UGX {{ payment.amount_paid|floatformat:"-2g" }}</p>
+                </div>
+                {% empty %}
+                <p class="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 py-6 text-center text-sm text-text-muted">No receipt has been issued yet.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="flex flex-col-reverse gap-3 border-t border-gray-200 pt-4 sm:flex-row sm:justify-end">
+        <a href="{% url 'patient_visits' visit.patient_id %}?visit={{ visit.pk }}" class="btn btn-secondary">Back to Visit</a>
+        {% if balance_due != 0 %}<a href="{% url 'complete_visit' visit.pk %}" class="btn btn-primary">Record Payment &amp; Issue Receipt</a>{% endif %}
+    </div>
+</div>
+{% endblock %}

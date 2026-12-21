@@ -778,6 +778,82 @@ class QueueEntry(models.Model):
         return f"{self.visit.patient.name} - {self.queue_type}"
 
 
+class Invoice(models.Model):
+    """The bill issued for a visit before one or more receipts are recorded.
+
+    VisitService rows remain the source of the itemised bill. This model gives
+    that bill a stable number and lifecycle so a patient can be billed first,
+    paid in full or in parts later, and have every receipt tied back to the
+    same invoice.
+    """
+
+    STATUS_ISSUED = "issued"
+    STATUS_PART_PAID = "part_paid"
+    STATUS_PAID = "paid"
+    STATUS_VOID = "void"
+
+    STATUS_CHOICES = [
+        (STATUS_ISSUED, "Issued"),
+        (STATUS_PART_PAID, "Part Paid"),
+        (STATUS_PAID, "Paid"),
+        (STATUS_VOID, "Void"),
+    ]
+
+    visit = models.OneToOneField(Visit, on_delete=models.CASCADE, related_name="invoice")
+    invoice_number = models.CharField(max_length=50, unique=True, editable=False, blank=True)
+    total_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_ISSUED)
+    issued_at = models.DateTimeField(auto_now_add=True)
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="issued_invoices",
+    )
+    due_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-issued_at", "-id"]
+
+    def __str__(self):
+        return self.invoice_number or f"Invoice for visit {self.visit_id}"
+
+    def save(self, *args, **kwargs):
+        if not self.invoice_number and self.visit_id:
+            code = self.visit.hospital.report_code_display
+            self.invoice_number = f"INV-{code}-{self.visit_id:06d}"
+        super().save(*args, **kwargs)
+
+    @property
+    def total_paid(self):
+        return (
+            self.payments.exclude(status=Payment.STATUS_WAIVED)
+            .aggregate(total=models.Sum("amount_paid"))["total"]
+            or Decimal("0")
+        )
+
+    @property
+    def balance_due(self):
+        return max((self.total_amount or Decimal("0")) - self.total_paid, Decimal("0"))
+
+    def refresh_status(self, save=True):
+        if self.status == self.STATUS_VOID:
+            return self.status
+        if self.balance_due <= 0 and self.total_amount > 0:
+            new_status = self.STATUS_PAID
+        elif self.total_paid > 0:
+            new_status = self.STATUS_PART_PAID
+        else:
+            new_status = self.STATUS_ISSUED
+        if self.status != new_status:
+            self.status = new_status
+            if save and self.pk:
+                type(self).objects.filter(pk=self.pk).update(status=new_status)
+        return self.status
+
+
 class Payment(models.Model):
     MODE_CASH = "cash"
     MODE_CARD = "card"
@@ -805,6 +881,14 @@ class Payment(models.Model):
 
     # Multiple receipts/payments can be recorded for the same visit (partial payments).
     visit = models.ForeignKey(Visit, on_delete=models.CASCADE, related_name="payments")
+    invoice = models.ForeignKey(
+        Invoice,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payments",
+        help_text="Invoice being settled; nullable for legacy receipts created before invoicing.",
+    )
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     amount_paid = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     mode = models.CharField(max_length=20, choices=MODE_CHOICES)
@@ -915,10 +999,13 @@ class Payment(models.Model):
         # Bank/Mobile statements are reconciled against external statement lines (BankTransaction / MobileMoneyTransaction).
         # We do not auto-create those statement lines from internal receipts; instead, reconciliation pages match
         # external credits against these Payment records via receipt references/amount/date.
+        if self.invoice_id:
+            self.invoice.refresh_status()
 
     @transaction.atomic
     def delete(self, *args, **kwargs):
         hospital = self.visit.hospital
+        invoice = self.invoice
         from admin_dashboard.models import BankTransaction, MobileMoneyTransaction, mirror_cash
 
         # Bank and mobile-money statement lines are what the bank reported: they
@@ -930,3 +1017,5 @@ class Payment(models.Model):
         from admin_dashboard.models import sync_hospital_account_balance
 
         sync_hospital_account_balance(hospital)
+        if invoice:
+            invoice.refresh_status()

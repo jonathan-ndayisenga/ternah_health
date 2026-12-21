@@ -1,10 +1,10 @@
 {% extends 'base.html' %}
 {% load static reception_extras %}
 
-{% block title %}Receipt - Hospital EMR{% endblock %}
+{% block title %}Receipt{% if invoice %} {{ invoice.invoice_number }}{% endif %} - Hospital EMR{% endblock %}
 {% block print_header %}{% endblock %}
 {% block page_title %}Visit Billing Summary{% endblock %}
-{% block page_subtitle %}Summary of all receipts recorded for this visit.{% endblock %}
+{% block page_subtitle %}Receipt for this visit{% if invoice %} against invoice {{ invoice.invoice_number }}{% endif %}.{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -344,7 +344,13 @@
 
     <!-- SCREEN VIEW - Normal Card Layout -->
     <div class="card receipt-card space-y-6 no-print">
-        {% with visit_ref=visit.id|stringformat:"s" %}{% include "partials/print_header.html" with hospital=hospital print_title="VISIT BILLING SUMMARY" print_subtitle="Visit #"|add:visit_ref %}{% endwith %}
+        {% with visit_ref=visit.id|stringformat:"s" %}
+            {% if invoice %}
+                {% with invoice_ref="Invoice "|add:invoice.invoice_number %}{% include "partials/print_header.html" with hospital=hospital print_title="RECEIPT" print_subtitle=invoice_ref %}{% endwith %}
+            {% else %}
+                {% include "partials/print_header.html" with hospital=hospital print_title="VISIT BILLING SUMMARY" print_subtitle="Visit #"|add:visit_ref %}
+            {% endif %}
+        {% endwith %}
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
             <div>
@@ -360,6 +366,7 @@
             <div>
                 <h3 class="font-semibold text-text-main mb-2">Payment Details</h3>
                 <div class="space-y-1 text-text-muted">
+                    {% if invoice %}<p><strong class="text-text-main">Invoice:</strong> {{ invoice.invoice_number }}</p>{% endif %}
                     <p><strong class="text-text-main">Total Bill:</strong> UGX {{ visit.total_amount|floatformat:"-2g" }}</p>
                     <p><strong class="text-text-main">Total Paid:</strong> UGX {{ total_paid|default_if_none:0|floatformat:"-2g" }}</p>
                     <p><strong class="text-text-main">Balance:</strong> UGX {{ balance_due|default_if_none:visit.total_amount|floatformat:"-2g" }}</p>
@@ -450,6 +457,7 @@
     <div class="receipt-container" data-receipt>
         {% if hospital.name %}<div class="receipt-hospital-name tr-title">{% if hospital.logo %}<img src="{{ hospital.logo.url }}" alt="{{ hospital.name }}" class="receipt-hospital-logo">{% endif %}{{ hospital.name|truncatewords:6 }}</div>{% endif %}
         <div class="receipt-number">Receipt #{{ payment.receipt_number|default:"N/A" }}</div>
+        {% if invoice %}<div class="receipt-number">Invoice #{{ invoice.invoice_number }}</div>{% endif %}
         <div class="receipt-datetime">{% if payment.paid_at %}{{ payment.paid_at|date:"Y-m-d H:i" }}{% else %}{{ "now"|date:"Y-m-d H:i" }}{% endif %}</div>
         <div class="receipt-separator"></div>
         <div class="receipt-section-title">Patient</div>

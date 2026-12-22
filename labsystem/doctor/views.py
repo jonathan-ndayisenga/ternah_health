@@ -591,12 +591,6 @@ def send_lab_request_api(request, visit_id):
         return JsonResponse({"error": "One or more selected lab services could not be found."}, status=400)
 
     package_scope = package_scope_for_visit(visit)
-    package_enrollment = package_enrollment_for_visit(visit)
-    package_visit_number = None
-    if package_enrollment:
-        package_visit_ids = list(package_enrollment.package_visits().values_list("pk", flat=True))
-        if visit.pk in package_visit_ids:
-            package_visit_number = package_visit_ids.index(visit.pk) + 1
     if package_scope:
         outside_package = [
             service.name for service in services.values()
@@ -1249,6 +1243,12 @@ def consultation(request, visit_id):
         visit.prescriptions.select_related("drug", "dispensed_by", "parent_prescription__drug").order_by("-prescribed_at", "-id")
     )
     package_scope = package_scope_for_visit(visit)
+    package_enrollment = package_enrollment_for_visit(visit)
+    package_visit_number = None
+    if package_enrollment:
+        package_visit_ids = list(package_enrollment.package_visits().values_list("pk", flat=True))
+        if visit.pk in package_visit_ids:
+            package_visit_number = package_visit_ids.index(visit.pk) + 1
     package_restricted = bool(package_scope)
     package_service_ids = package_scope["service_ids"] if package_scope else None
     package_drug_ids = package_scope["drug_ids"] if package_scope else None

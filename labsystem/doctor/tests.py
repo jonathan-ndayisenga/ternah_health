@@ -153,6 +153,108 @@ class DoctorWorkflowTests(TestCase):
         data.update(overrides)
         return data
 
+    def test_antenatal_progress_reads_released_backfilled_cbc_without_release_timestamp(self):
+        from doctor.views import _package_progress
+        from lab.models import LabOrder, LabResult, OrderStage, ResultType, ResultValue, ServiceCategory, LabTest
+        from reception.models import PackageEnrollment
+        from django.utils import timezone
+
+        package_service = Service.objects.create(
+            hospital=self.hospital,
+            name="Antenatal Care Package",
+            category=Service.CATEGORY_PACKAGE,
+            price="150000.00",
+        )
+        purchase_line = VisitService.objects.create(
+            visit=self.visit,
+            service=package_service,
+            price_at_time=package_service.price,
+        )
+        enrollment = PackageEnrollment.objects.create(
+            patient=self.patient,
+            hospital=self.hospital,
+            package_purchase=purchase_line,
+            package_name=package_service.name,
+            started_on=timezone.localdate(),
+        )
+        category = ServiceCategory.objects.create(name="Doctor CBC Progress")
+        cbc_test = LabTest.objects.create(
+            hospital=self.hospital,
+            name="Complete Blood Count",
+            category=category,
+            result_type=ResultType.PARAMETER_PANEL,
+        )
+        cbc_line = VisitService.objects.create(
+            visit=self.visit,
+            service=self.lab_service,
+            price_at_time=self.lab_service.price,
+        )
+        order = LabOrder.objects.create(
+            visit_service=cbc_line,
+            test=cbc_test,
+            hospital=self.hospital,
+            stage=OrderStage.RELEASED,
+            legacy_report_id=987654,
+        )
+        result = LabResult.objects.create(order=order, result_type=ResultType.PARAMETER_PANEL)
+        ResultValue.objects.create(
+            result=result,
+            label="Hemoglobin",
+            value_num=Decimal("12.500"),
+            unit="g/dL",
+        )
+
+        rows, series = _package_progress(enrollment)
+
+        self.assertEqual(rows[0]["cbc_values"]["Hemoglobin"]["value"], 12.5)
+        self.assertEqual(series["Hemoglobin"][0]["value"], 12.5)
+
+    def test_antenatal_progress_reads_released_legacy_cbc_values(self):
+        from doctor.views import _package_progress
+        from django.utils import timezone
+        from lab.models import LabReport, TestCatalog, TestResult
+        from reception.models import PackageEnrollment
+
+        package_service = Service.objects.create(
+            hospital=self.hospital,
+            name="Antenatal Care Package",
+            category=Service.CATEGORY_PACKAGE,
+            price="150000.00",
+        )
+        purchase_line = VisitService.objects.create(
+            visit=self.visit,
+            service=package_service,
+            price_at_time=package_service.price,
+        )
+        enrollment = PackageEnrollment.objects.create(
+            patient=self.patient,
+            hospital=self.hospital,
+            package_purchase=purchase_line,
+            package_name=package_service.name,
+            started_on=timezone.localdate(),
+        )
+        report = LabReport.objects.create(
+            hospital=self.hospital,
+            visit=self.visit,
+            patient_name=self.patient.name,
+            patient_age=self.patient.age,
+            patient_sex=self.patient.sex,
+            sample_date=timezone.now(),
+            sent_to_doctor=True,
+        )
+        hemoglobin = TestCatalog.objects.create(name="Antenatal Progress Hemoglobin")
+        TestResult.objects.create(
+            lab_report=report,
+            test=hemoglobin,
+            result_value="11.8",
+            unit="g/dL",
+        )
+
+        rows, series = _package_progress(enrollment)
+
+        self.assertEqual(rows[0]["cbc_values"]["Hemoglobin"]["value"], 11.8)
+        self.assertEqual(series["Hemoglobin"][0]["value"], 11.8)
+
     def test_consultation_page_renders_searchable_prescription_picker(self):
         response = self.client.get(reverse("consultation", args=[self.visit.pk]))
 

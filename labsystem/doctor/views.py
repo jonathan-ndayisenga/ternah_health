@@ -82,6 +82,17 @@ def get_active_hospital(request):
     return getattr(request, "hospital", None) or getattr(request.user, "hospital", None)
 
 
+def _cbc_metric(label):
+    normalized = "".join(character for character in (label or "").lower() if character.isalnum())
+    if "hemoglobin" in normalized or normalized in {"hb", "hgb"}:
+        return "Hemoglobin"
+    if "whitebloodcell" in normalized or normalized.startswith("wbc"):
+        return "WBC"
+    if "platelet" in normalized or normalized == "plt":
+        return "Platelets"
+    return None
+
+
 def _package_progress(enrollment):
     """Build visit rows and numeric CBC series for the longitudinal screen."""
     visits = list(enrollment.package_visits().select_related("patient", "hospital"))
@@ -96,33 +107,48 @@ def _package_progress(enrollment):
             # longitudinal chart.
             Q(test__name__icontains="cbc")
             | Q(test__name__icontains="complete blood count")
-            | Q(visit_service__service__name__icontains="cbc"),
+            | Q(visit_service__service__name__icontains="cbc")
+            | Q(visit_service__service__name__icontains="complete blood count"),
             visit_service__visit=visit,
             stage=OrderStage.RELEASED,
             result__isnull=False,
-            result__released_at__isnull=False,
+        ).filter(
+            Q(result__released_at__isnull=False) | Q(legacy_report_id__isnull=False),
         ).select_related("result").prefetch_related("result__values")
         cbc_values = {}
         for order in values:
             for value in order.result.values.all():
-                if value.value_num is None:
+                metric = _cbc_metric(value.label)
+                if value.value_num is None or metric is None or metric in cbc_values:
                     continue
-                label = (value.label or "").lower()
-                metric = None
-                if "hemoglobin" in label or label.strip() in {"hb", "hgb"}:
-                    metric = "Hemoglobin"
-                elif "white" in label and "cell" in label or label.strip() == "wbc":
-                    metric = "WBC"
-                elif "platelet" in label:
-                    metric = "Platelets"
-                if metric:
-                    numeric = float(value.value_num)
-                    cbc_values[metric] = {"value": numeric, "unit": value.unit}
-                    series[metric].append({
-                        "visit": number,
-                        "date": visit.visit_date.strftime("%d %b"),
-                        "value": numeric,
-                    })
+                cbc_values[metric] = {"value": float(value.value_num), "unit": value.unit}
+
+        # Older lab reports may not have a LabOrder row (the one-time
+        # backfill deliberately skips combined/manual reports). Treat a
+        # report sent to the doctor or printed as released, matching the
+        # backfill's release rule. Prefer new-engine values when both exist.
+        legacy_reports = LabReport.objects.filter(visit=visit).filter(
+            Q(sent_to_doctor=True) | Q(printed=True),
+        ).prefetch_related("results__test")
+        for report in legacy_reports:
+            for result in report.results.all():
+                metric = _cbc_metric(result.test.name)
+                if metric is None or metric in cbc_values:
+                    continue
+                try:
+                    numeric = Decimal(result.result_value.strip())
+                except (InvalidOperation, TypeError, ValueError):
+                    continue
+                if not numeric.is_finite():
+                    continue
+                cbc_values[metric] = {"value": float(numeric), "unit": result.unit}
+
+        for metric, item in cbc_values.items():
+            series[metric].append({
+                "visit": number,
+                "date": visit.visit_date.strftime("%d %b"),
+                "value": item["value"],
+            })
         rows.append({
             "number": number,
             "visit": visit,

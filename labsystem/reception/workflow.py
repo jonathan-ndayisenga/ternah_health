@@ -198,12 +198,12 @@ def package_lines_for_visit(visit):
 
 
 def package_scope_for_visit(visit):
-    """Return the exact services and drugs a package visit may request.
+    """Return the exact services and drugs a package visit covers.
 
     ``None`` means the visit is not package-scoped, so ordinary visits keep
     their existing unrestricted doctor workflow. An empty set inside a scope
-    is intentional: a package with no configured lab tests or drugs must not
-    silently fall back to the hospital-wide catalogue.
+    is intentional: it means no catalogue items are covered; outside items
+    may still be requested and are billed normally.
     """
     package_lines = package_lines_for_visit(visit)
     if not package_lines:

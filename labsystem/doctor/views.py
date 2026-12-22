@@ -15,7 +15,7 @@ from django.views.decorators.http import require_http_methods
 
 from accounts.models import User
 from admin_dashboard.models import InventoryBatch, InventoryItem, InventoryTransaction
-from lab.models import LabOrder, LabReport
+from lab.models import LabOrder, LabReport, OrderStage
 from nurse.models import NursingAdmission, NursingCareItem, NurseNote
 from reception.models import (
     PackageEnrollment,
@@ -90,9 +90,17 @@ def _package_progress(enrollment):
     for number, visit in enumerate(visits, start=1):
         consultation = Consultation.objects.filter(visit=visit).select_related("created_by").first()
         values = LabOrder.objects.filter(
+            # The configured test is commonly named either "CBC" or
+            # "Complete Blood Count".  The billable service may still be
+            # named "CBC", so accept both conventions when building the
+            # longitudinal chart.
+            Q(test__name__icontains="cbc")
+            | Q(test__name__icontains="complete blood count")
+            | Q(visit_service__service__name__icontains="cbc"),
             visit_service__visit=visit,
-            test__name__icontains="cbc",
+            stage=OrderStage.RELEASED,
             result__isnull=False,
+            result__released_at__isnull=False,
         ).select_related("result").prefetch_related("result__values")
         cbc_values = {}
         for order in values:
@@ -266,6 +274,10 @@ def requested_lab_service_payload(visit_service):
         "service_id": visit_service.service_id,
         "service_name": visit_service.service.name,
         "price": str(visit_service.price_at_time),
+        "is_charged": visit_service.is_charged,
+        "covered_by_package": visit_service.covered_by_package,
+        "covering_package_name": visit_service.covering_package.service.name if visit_service.covering_package_id else "",
+        "billing_label": visit_service.billing_label,
         "free_follow_up": visit_service.free_follow_up,
         "is_approved": visit_service.is_approved,
         "performed": visit_service.performed,
@@ -591,21 +603,12 @@ def send_lab_request_api(request, visit_id):
         return JsonResponse({"error": "One or more selected lab services could not be found."}, status=400)
 
     package_scope = package_scope_for_visit(visit)
+    outside_package = []
     if package_scope:
         outside_package = [
             service.name for service in services.values()
             if service.pk not in package_scope["service_ids"]
         ]
-        if outside_package:
-            return JsonResponse(
-                {
-                    "error": (
-                        f"This visit is covered by the {package_scope['name']} package. "
-                        f"Only its included tests may be requested: {', '.join(outside_package)}."
-                    )
-                },
-                status=403,
-            )
 
     consultation_request_ids = []
     if consultation:
@@ -702,6 +705,8 @@ def send_lab_request_api(request, visit_id):
             f"{len(added_names)} lab requests sent to reception for approval: {', '.join(added_names)}. "
             "The lab receives them once reception approves."
         )
+    if outside_package:
+        message += f" Not included in the package and billed separately: {', '.join(outside_package)}."
 
     skipped_notes = []
     if skipped_pending:
@@ -864,16 +869,7 @@ def add_prescription_api(request, visit_id):
     )
 
     package_scope = package_scope_for_visit(visit)
-    if package_scope and drug.pk not in package_scope["drug_ids"]:
-        return JsonResponse(
-            {
-                "error": (
-                    f"This visit is covered by the {package_scope['name']} package. "
-                    f"{drug.name} is not included in that package."
-                )
-            },
-            status=403,
-        )
+    outside_package_drug = bool(package_scope and drug.pk not in package_scope["drug_ids"])
 
     # Adjustment visits have their own coverage path (covered_by_previous)
     # -- no need to also check for an active package there.
@@ -937,6 +933,8 @@ def add_prescription_api(request, visit_id):
         )
     elif covering_package:
         message = f"{drug.name} added — covered by {covering_package.service.name}. No new billing was added."
+    elif outside_package_drug:
+        message = f"{drug.name} added — not included in the package and billed separately."
 
     return JsonResponse(
         {
@@ -1265,14 +1263,14 @@ def consultation(request, visit_id):
             category=Service.CATEGORY_LAB,
             is_active=True,
         )
-    if package_restricted:
-        available_lab_services_qs = available_lab_services_qs.filter(pk__in=package_service_ids)
     available_lab_services = list(
         available_lab_services_qs
         .exclude(pk__in=existing_lab_service_ids)
         .order_by("name")
         .values("id", "name", "price")
     )
+    for service in available_lab_services:
+        service["included_in_package"] = bool(package_restricted and service["id"] in package_service_ids)
     added_non_lab_visit_services = list(
         VisitService.objects.filter(visit=visit)
         .exclude(service__category=Service.CATEGORY_LAB)
@@ -1294,12 +1292,12 @@ def consultation(request, visit_id):
             hospital=visit.hospital,
             is_active=True,
         )
-    if package_restricted:
-        available_drugs_qs = available_drugs_qs.filter(pk__in=package_drug_ids)
     available_drugs = list(
         available_drugs_qs
         .order_by("name")
     )
+    for drug in available_drugs:
+        drug.package_included = bool(package_restricted and drug.pk in package_drug_ids)
     pending_lab_services = list(lab_visit_services(visit, performed=False))
     completed_lab_services = list(lab_visit_services(visit, performed=True))
     adjustment_origin_prescription = visit.adjustment_origin_prescription

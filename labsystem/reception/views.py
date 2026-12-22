@@ -1514,7 +1514,7 @@ def visit_create(request, patient_id):
                     queue_type=QueueEntry.TYPE_DOCTOR,
                     reason=f"Package admission: {visit.package_source.service.name} — doctor assessment required",
                     requested_by=request.user,
-                    notes="Package visit starts in the doctor queue. Only package-included tests and medicines may be requested.",
+                    notes="Package visit starts in the doctor queue. Included tests and medicines are covered; outside items may be requested and are billed separately.",
                 )
             else:
                 lab_requested_by_type = request.POST.get("lab_requested_by_type", "").strip()

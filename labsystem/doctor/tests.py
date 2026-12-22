@@ -289,7 +289,7 @@ class DoctorWorkflowTests(TestCase):
         self.assertTrue(lab_line.covered_by_package)
         self.assertEqual(lab_line.price_at_time, Decimal(self.lab_service.price))
 
-    def test_a_lab_test_not_on_the_packages_included_list_is_rejected(self):
+    def test_a_lab_test_not_on_the_packages_included_list_is_billed_separately(self):
         package_service = Service.objects.create(
             hospital=self.hospital, name="Antenatal", category=Service.CATEGORY_PACKAGE, price=Decimal("150000"),
         )
@@ -303,11 +303,14 @@ class DoctorWorkflowTests(TestCase):
             {"service_ids": [self.lab_service.pk, self.second_lab_service.pk]},
         )
 
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
         self.visit.refresh_from_db()
-        self.assertEqual(self.visit.total_amount, total_before)
-        self.assertFalse(VisitService.objects.filter(visit=self.visit, service=self.lab_service).exists())
-        self.assertFalse(VisitService.objects.filter(visit=self.visit, service=self.second_lab_service).exists())
+        self.assertEqual(self.visit.total_amount, total_before + Decimal(self.second_lab_service.price))
+        included_line = VisitService.objects.get(visit=self.visit, service=self.lab_service)
+        outside_line = VisitService.objects.get(visit=self.visit, service=self.second_lab_service)
+        self.assertTrue(included_line.covered_by_package)
+        self.assertFalse(outside_line.covered_by_package)
+        self.assertIn("billed separately", response.json()["message"])
 
     def test_doctor_can_send_multiple_lab_requests_in_one_call(self):
         response = self.client.post(
@@ -440,8 +443,8 @@ class DoctorWorkflowTests(TestCase):
         self.assertEqual(prescription.billing_label, "Covered by Antenatal")
         self.assertIn("covered by Antenatal", response.json()["message"])
 
-    def test_a_drug_not_on_the_packages_included_list_is_rejected(self):
-        """An active package only permits drugs explicitly included in it."""
+    def test_a_drug_not_on_the_packages_included_list_is_billed_separately(self):
+        """An outside medicine remains selectable and creates a normal bill line."""
         package_service = Service.objects.create(
             hospital=self.hospital, name="Antenatal", category=Service.CATEGORY_PACKAGE, price=Decimal("150000"),
         )
@@ -455,10 +458,13 @@ class DoctorWorkflowTests(TestCase):
             {"drug_id": self.tablet_drug.pk, "dosage_mg": "500", "frequency_per_day": "3", "duration_days": "5"},
         )
 
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
         self.visit.refresh_from_db()
-        self.assertEqual(self.visit.total_amount, total_before)
-        self.assertFalse(Prescription.objects.filter(visit=self.visit, drug=self.tablet_drug).exists())
+        self.assertEqual(self.visit.total_amount, total_before + Decimal("30.00"))
+        prescription = Prescription.objects.get(visit=self.visit, drug=self.tablet_drug)
+        self.assertFalse(prescription.covered_by_package)
+        self.assertIsNotNone(prescription.billing_visit_service_id)
+        self.assertIn("billed separately", response.json()["message"])
 
     def test_removing_a_package_covered_prescription_does_not_touch_visit_total(self):
         package_service = Service.objects.create(

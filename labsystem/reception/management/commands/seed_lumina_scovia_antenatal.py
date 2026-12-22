@@ -52,6 +52,13 @@ CBC_23_NOV = {
     "MCHC": "33.6", "RDW-CV": "16.6", "RDW-SD": "42.5", "PLT": "159",
     "MPV": "9.8", "PDW": "14.7", "PCT": "0.155", "P-LCR": "27.7",
 }
+CBC_22_OCT = {
+    "WBC": "4.0", "Lymph#": "1.6", "Mid#": "0.2", "Gran#": "2.2",
+    "Lymph%": "39.0", "Mid%": "4.9", "Gran%": "56.1", "HGB": "11.4",
+    "RBC": "4.24", "HCT": "33.4", "MCV": "78.9", "MCH": "26.8",
+    "MCHC": "34.1", "RDW-CV": "13.3", "RDW-SD": "33.7", "PLT": "151",
+    "MPV": "10.1", "PDW": "14.9", "PCT": "0.152", "P-LCR": "30.7",
+}
 CBC_22_DEC = {
     "WBC": "5.8", "Lymph#": "2.2", "Mid#": "0.2", "Gran#": "3.4",
     "Lymph%": "37.9", "Mid%": "3.0", "Gran%": "59.1", "HGB": "12.5",
@@ -121,7 +128,7 @@ class Command(BaseCommand):
         doctor = self._doctor(hospital, options["doctor_username"])
         self.stdout.write(f"Target hospital: {hospital.name} (id={hospital.pk})")
         self.stdout.write(f"Historical patient: {options['patient_name']}")
-        self.stdout.write("October CBC: not supplied in the attached PDF; it will remain unentered.")
+        self.stdout.write("October CBC: supplied for 22 Oct 2026 and included.")
         if options["dry_run"]:
             self.stdout.write(self.style.WARNING("Dry run only — no database changes made."))
             return
@@ -171,7 +178,7 @@ class Command(BaseCommand):
             self._prescribe(first_visit, drugs["Tetanus toxoid injection"], package_line, doctor, 1, 1, 1)
 
             visits = [
-                (date(2026, 10, 22), UA_22_OCT, None, True, ["Fefo tablets", "Fansidar tablets"], "Second antenatal visit. October CBC result was not included in the supplied PDF; complete it if available."),
+                (date(2026, 10, 22), UA_22_OCT, CBC_22_OCT, True, ["Fefo tablets", "Fansidar tablets"], "Second antenatal visit. October CBC and urinalysis recorded."),
                 (date(2026, 11, 23), UA_23_NOV, CBC_23_NOV, True, ["Fefo tablets", "Fansidar tablets", "Albendazole tablets", "Tetanus toxoid injection"], "Third antenatal visit. Second tetanus toxoid injection recorded."),
                 (date(2026, 12, 22), UA_22_DEC, CBC_22_DEC, False, [], "Fourth antenatal visit. Remaining consultation details to be completed by the doctor."),
             ]
@@ -383,7 +390,17 @@ class Command(BaseCommand):
     def _parameter_values(self, result, test, values):
         result.values.all().delete()
         parameters = {p.name.strip().lower(): p for p in test.parameters.all()}
-        aliases = {"specific gravity": "specific gravity", "sg": "specific gravity", "leukocytes": "leukocyte esterase", "pus cells": "wbc"}
+        aliases = {
+            "specific gravity": "specific gravity",
+            "sg": "specific gravity",
+            "leukocytes": "leukocyte esterase",
+            "pus cells": "wbc",
+            "hgb": "hemoglobin",
+            "hb": "hemoglobin",
+            "wbc": "white blood cell count",
+            "plt": "platelet count",
+            "platelets": "platelet count",
+        }
         for index, (label, raw) in enumerate(values.items()):
             key = aliases.get(label.lower(), label.lower())
             parameter = parameters.get(key)

@@ -83,6 +83,16 @@
             {% endfor %}
 
             <div class="mt-2" id="package_services-wrap" style="display:none;">
+                <div class="mb-5 rounded-xl border border-indigo-200 bg-indigo-50 p-4">
+                    <div class="flex items-start gap-3">
+                        <div class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">A</div>
+                        <div>
+                            <p class="text-sm font-bold text-indigo-950">Antenatal package routing</p>
+                            <p class="mt-1 text-sm leading-6 text-indigo-900">The package visit starts in the Doctor queue. Choose the exact tests and medicines covered by this package; when the doctor requests an included service, the patient is routed to that service's module.</p>
+                            <p class="mt-2 text-xs font-semibold uppercase tracking-wide text-indigo-700">Doctor start &middot; Laboratory tests &middot; Nursing &middot; Sonography &middot; Reception / Other</p>
+                        </div>
+                    </div>
+                </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                     <div>
                         <label for="{{ form.max_visits.id_for_label }}" class="block text-sm font-semibold text-text-main mb-1">{{ form.max_visits.label }}</label>
@@ -110,7 +120,7 @@
                         autocomplete="off"
                     >
                     <div id="package-service-dropdown" class="service-dropdown hidden"></div>
-                    <p class="mt-1 text-xs text-text-muted">Start typing, then click a result (or press Enter) to add it.</p>
+                    <p class="mt-1 text-xs text-text-muted">Start typing, then click a result (or press Enter) to add it. Each result shows its category and destination module.</p>
                 </div>
                 <div class="mt-3">
                     <h4 class="text-sm font-semibold text-text-main mb-2">Included Services</h4>
@@ -253,7 +263,7 @@
 // and "Included Drug(s)" -- same pattern as the visit-creation service
 // picker (reception/visit_form.html), just parameterized so it can drive
 // either data source without duplicating the logic twice per template.
-function initSearchPicker({ hiddenSelectId, searchInputId, dropdownId, selectedWrapId, emptyStateId, dataNodeId, removeAttr, optionClass, noMatchLabel }) {
+    function initSearchPicker({ hiddenSelectId, searchInputId, dropdownId, selectedWrapId, emptyStateId, dataNodeId, removeAttr, optionClass, noMatchLabel, showModule }) {
     const hiddenSelect = document.getElementById(hiddenSelectId);
     const searchInput = document.getElementById(searchInputId);
     const dropdown = document.getElementById(dropdownId);
@@ -294,8 +304,12 @@ function initSearchPicker({ hiddenSelectId, searchInputId, dropdownId, selectedW
         chosen.forEach(item => {
             const chip = document.createElement('div');
             chip.className = 'service-chip';
+            const moduleLabel = item.module_label || 'Reception / Other';
             chip.innerHTML = `
-                <p class="name">${item.name} <span class="text-text-muted font-normal">&middot; ${item.category_display} &middot; ${fmtPrice(item.price)}</span></p>
+                <div class="min-w-0">
+                    <p class="name">${item.name}</p>
+                    <p class="text-xs text-text-muted mt-1">${item.category_display} &middot; ${showModule ? `Routes to ${moduleLabel} module` : 'Included medicine'} &middot; ${fmtPrice(item.price)}</p>
+                </div>
                 <button type="button" class="btn btn-secondary btn-sm" data-${removeAttr}="${item.id}">Remove</button>
             `;
             selectedWrap.appendChild(chip);
@@ -329,7 +343,7 @@ function initSearchPicker({ hiddenSelectId, searchInputId, dropdownId, selectedW
         currentResults = items.filter(item => {
             if (item.selected) return false;
             if (!query) return true;
-            return item.name.toLowerCase().includes(query) || item.category_display.toLowerCase().includes(query);
+            return item.name.toLowerCase().includes(query) || item.category_display.toLowerCase().includes(query) || (item.module_label || '').toLowerCase().includes(query);
         }).slice(0, 8);
 
         if (!currentResults.length) {
@@ -343,7 +357,7 @@ function initSearchPicker({ hiddenSelectId, searchInputId, dropdownId, selectedW
             <div class="${optionClass}" data-index="${i}" data-id="${item.id}">
                 <div class="min-w-0">
                     <p class="name">${item.name}</p>
-                    <p class="meta">${item.category_display}</p>
+                    <p class="meta">${item.category_display}${showModule ? ` &middot; Routes to ${item.module_label || 'Reception / Other'}` : ''}</p>
                 </div>
                 <span class="price">${fmtPrice(item.price)}</span>
             </div>
@@ -405,6 +419,7 @@ initSearchPicker({
     removeAttr: 'remove-package-service',
     optionClass: 'service-option',
     noMatchLabel: 'No matching services found.',
+    showModule: true,
 });
 initSearchPicker({
     hiddenSelectId: 'package-drugs-select-hidden',
@@ -416,6 +431,7 @@ initSearchPicker({
     removeAttr: 'remove-package-drug',
     optionClass: 'service-option',
     noMatchLabel: 'No matching drugs found.',
+    showModule: false,
 });
 
 // Live search over the Configured Services table -- filters as you type,

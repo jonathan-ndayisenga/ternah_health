@@ -1,0 +1,77 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ enrollment.package_name }} — {{ enrollment.patient.name }}{% endblock %}
+{% block page_title %}Antenatal Package Progress{% endblock %}
+{% block page_subtitle %}Track every package visit, compare clinical results, and complete the signed final report.{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <div class="card border border-emerald-200 bg-gradient-to-r from-emerald-50 to-blue-50">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+            <div>
+                <p class="text-xs font-bold uppercase tracking-wide text-emerald-700">{{ enrollment.package_name }}</p>
+                <h2 class="text-2xl font-bold text-text-main mt-1">{{ enrollment.patient.name }}</h2>
+                <p class="text-sm text-text-muted mt-1">Started {{ enrollment.started_on|date:"d M Y" }}{% if enrollment.expires_on %} · Valid until {{ enrollment.expires_on|date:"d M Y" }}{% endif %}</p>
+            </div>
+            <div class="text-right">
+                <p class="text-3xl font-bold text-emerald-700">{{ visit_rows|length }}{% if enrollment.max_visits %} / {{ enrollment.max_visits }}{% endif %}</p>
+                <p class="text-xs font-semibold uppercase tracking-wide text-text-muted">Visits completed / planned</p>
+                <a href="{% url 'antenatal_package_print' enrollment.pk %}" target="_blank" class="btn btn-secondary btn-sm mt-3">Print package report</a>
+            </div>
+        </div>
+        <div class="mt-5 flex flex-wrap gap-2" aria-label="Package visit progress">
+            {% for row in visit_rows %}
+            <a href="{% url 'consultation' row.visit.pk %}" class="inline-flex h-9 min-w-9 items-center justify-center rounded-full px-3 text-xs font-bold {% if row.visit.status == 'completed' %}bg-emerald-600 text-white{% else %}bg-blue-600 text-white{% endif %}" title="Visit {{ row.number }} — {{ row.visit.visit_date|date:'d M Y' }}">{{ row.number }}</a>
+            {% endfor %}
+            {% if enrollment.max_visits %}{% for unused in enrollment.max_visits|make_list %}{% endfor %}{% endif %}
+            {% if final_report.status == 'final' %}<span class="ml-2 inline-flex items-center rounded-full bg-white px-3 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">Final report signed</span>{% endif %}
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <section class="card xl:col-span-2">
+            <div class="flex items-start justify-between gap-3 mb-4">
+                <div><h3 class="text-sm font-bold text-text-main">CBC progress</h3><p class="text-xs text-text-muted mt-1">Released numeric CBC values across this package episode.</p></div>
+                <span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">Longitudinal view</span>
+            </div>
+            <div class="h-72"><canvas id="antenatalCbcChart" role="img" aria-label="CBC progress across antenatal visits"></canvas></div>
+            {% if not cbc_series_json or cbc_series_json == '{}' %}<p class="text-sm text-text-muted italic">CBC results will appear here after the laboratory releases them.</p>{% endif %}
+        </section>
+        <section class="card">
+            <h3 class="text-sm font-bold text-text-main mb-3">Episode status</h3>
+            <dl class="space-y-3 text-sm">
+                <div class="flex justify-between gap-3"><dt class="text-text-muted">Current state</dt><dd class="font-semibold text-text-main">{{ enrollment.get_status_display }}</dd></div>
+                <div class="flex justify-between gap-3"><dt class="text-text-muted">Remaining visits</dt><dd class="font-semibold text-text-main">{% if enrollment.remaining_visits is None %}Unlimited{% else %}{{ enrollment.remaining_visits }}{% endif %}</dd></div>
+                <div class="flex justify-between gap-3"><dt class="text-text-muted">Report</dt><dd class="font-semibold {% if final_report.status == 'final' %}text-emerald-700{% else %}text-amber-700{% endif %}">{{ final_report.get_status_display }}</dd></div>
+            </dl>
+            <p class="mt-5 rounded-lg bg-gray-50 p-3 text-xs leading-5 text-text-muted">A signed report becomes read-only. Drafts can be updated until all planned visits are completed.</p>
+        </section>
+    </div>
+
+    <section class="card">
+        <div class="flex items-center justify-between gap-3 mb-4"><h3 class="text-sm font-bold text-text-main">Visit timeline and remarks</h3><span class="text-xs text-text-muted">Doctor remarks are saved per visit</span></div>
+        <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-text-muted"><th class="py-2 pr-4">Visit</th><th class="py-2 pr-4">Date</th><th class="py-2 pr-4">Status</th><th class="py-2 pr-4">CBC</th><th class="py-2">Doctor remarks</th></tr></thead><tbody>
+        {% for row in visit_rows %}<tr class="border-b border-gray-100 align-top"><td class="py-3 pr-4 font-bold">{{ row.number }}</td><td class="py-3 pr-4 text-text-muted">{{ row.visit.visit_date|date:"d M Y" }}</td><td class="py-3 pr-4">{{ row.visit.get_status_display }}</td><td class="py-3 pr-4 text-xs">{% for label,item in row.cbc_values.items %}<div><strong>{{ label }}:</strong> {{ item.value }} {{ item.unit }}</div>{% empty %}<span class="text-text-muted">—</span>{% endfor %}</td><td class="py-3">{% if row.remarks %}{{ row.remarks|linebreaksbr }}{% else %}<span class="text-text-muted italic">No package remarks recorded.</span>{% endif %}<div class="mt-2"><a class="text-xs font-semibold text-blue-700 hover:underline" href="{% url 'consultation' row.visit.pk %}">Open visit</a></div></td></tr>{% empty %}<tr><td colspan="5" class="py-6 text-center text-text-muted">No package visits recorded.</td></tr>{% endfor %}
+        </tbody></table></div>
+    </section>
+
+    <section class="card border border-blue-200 bg-blue-50/40">
+        <div class="flex flex-wrap items-start justify-between gap-3 mb-4"><div><h3 class="text-sm font-bold text-text-main">Final package report</h3><p class="text-xs text-text-muted mt-1">Summarize the complete antenatal episode and sign it when the planned visits are complete.</p></div>{% if final_report.status == 'final' %}<span class="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">Signed {{ final_report.signed_at|date:"d M Y H:i" }}</span>{% endif %}</div>
+        {% if final_report.status == 'final' %}<div class="space-y-4"><div><p class="text-xs font-bold uppercase tracking-wide text-text-muted">Clinical summary</p><p class="mt-1 whitespace-pre-line text-sm text-text-main">{{ final_report.summary }}</p></div><div><p class="text-xs font-bold uppercase tracking-wide text-text-muted">Recommendations</p><p class="mt-1 whitespace-pre-line text-sm text-text-main">{{ final_report.recommendations|default:"—" }}</p></div><p class="text-xs text-text-muted">Signed by {{ final_report.signed_by.get_full_name|default:final_report.signed_by.username }}</p></div>
+        {% else %}<form method="post" class="space-y-4">{% csrf_token %}<div><label class="block text-sm font-semibold text-text-main mb-1" for="package-summary">Final clinical summary</label><textarea id="package-summary" name="summary" rows="5" class="form-control" placeholder="Summarize the antenatal course, response to care, and current condition.">{{ final_report.summary }}</textarea></div><div><label class="block text-sm font-semibold text-text-main mb-1" for="package-recommendations">Recommendations</label><textarea id="package-recommendations" name="recommendations" rows="4" class="form-control" placeholder="Follow-up, delivery plan, referrals, medicines, and patient advice.">{{ final_report.recommendations }}</textarea></div><div class="flex flex-wrap gap-2"><button class="btn btn-secondary" name="action" value="save" type="submit">Save draft</button><button class="btn btn-primary" name="action" value="finalize" type="submit" {% if not can_finalize %}disabled title="Complete all planned visits first"{% endif %}>Sign and finalize report</button></div>{% if not can_finalize %}<p class="text-xs text-amber-700">The final signature unlocks after all planned visits are completed.</p>{% endif %}</form>{% endif %}
+    </section>
+</div>
+{{ cbc_series_json|json_script:"antenatal-cbc-data" }}
+<script>
+(function () {
+    const canvas = document.getElementById('antenatalCbcChart');
+    const node = document.getElementById('antenatal-cbc-data');
+    if (!canvas || !node || typeof Chart === 'undefined') return;
+    const data = JSON.parse(node.textContent || '{}');
+    const colours = {Hemoglobin: '#059669', WBC: '#2563eb', Platelets: '#d97706'};
+    const labels = [...new Set(Object.values(data).flat().map(item => `Visit ${item.visit}`))];
+    const datasets = Object.entries(data).map(([label, values]) => ({label, data: labels.map(name => { const found = values.find(item => `Visit ${item.visit}` === name); return found ? found.value : null; }), borderColor: colours[label] || '#475569', backgroundColor: colours[label] || '#475569', tension: .25, spanGaps: true}));
+    new Chart(canvas, {type: 'line', data: {labels, datasets}, options: {responsive: true, maintainAspectRatio: false, interaction: {mode: 'index', intersect: false}, scales: {y: {beginAtZero: false}}, plugins: {legend: {position: 'bottom'}}}});
+})();
+</script>
+{% endblock %}

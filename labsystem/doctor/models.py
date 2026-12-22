@@ -31,6 +31,10 @@ class Consultation(models.Model):
     signs_symptoms = models.TextField()
     diagnosis = models.TextField()
     treatment = models.TextField()
+    package_remarks = models.TextField(
+        blank=True,
+        help_text="Progress remarks for the patient's active care package.",
+    )
     lab_requests = models.JSONField(default=list, blank=True)
     follow_up_date = models.DateField(null=True, blank=True)
     outcome = models.CharField(max_length=20, choices=VisitOutcome.choices, default=VisitOutcome.ONGOING)

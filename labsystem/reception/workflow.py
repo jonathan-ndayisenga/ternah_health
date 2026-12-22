@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from accounts.models import AuditLog
 
-from reception.models import QueueEntry, Service, Visit, VisitService
+from reception.models import PackageEnrollment, QueueEntry, Service, Visit, VisitService
 
 
 def add_months(base_date, months):
@@ -26,6 +26,39 @@ def package_expiry_for(service, purchase_date):
     if not service.validity_months:
         return None
     return add_months(purchase_date, service.validity_months)
+
+
+def ensure_package_enrollment(package_line, created_by=None):
+    """Create the longitudinal episode for a package purchase, idempotently."""
+    if not package_line or package_line.service.category != Service.CATEGORY_PACKAGE:
+        return None
+    enrollment, _ = PackageEnrollment.objects.get_or_create(
+        package_purchase=package_line,
+        defaults={
+            "patient": package_line.visit.patient,
+            "hospital": package_line.visit.hospital,
+            "package_name": package_line.service.name,
+            "max_visits": package_line.service.max_visits,
+            "started_on": package_line.visit.visit_date.date(),
+            "expires_on": package_line.package_expires_on,
+            "created_by": created_by,
+        },
+    )
+    return enrollment
+
+
+def package_enrollment_for_visit(visit):
+    """Return the package episode associated with a purchase or reuse visit."""
+    package_line = None
+    if visit.package_source_id:
+        package_line = visit.package_source
+    else:
+        package_line = visit.visit_services.filter(
+            service__category=Service.CATEGORY_PACKAGE,
+        ).select_related("service").first()
+    if not package_line:
+        return None
+    return getattr(package_line, "package_enrollment", None)
 
 
 # A doctor's test or scan waits for reception's approval: until then the lab
@@ -147,6 +180,48 @@ def require_module_for_queue_type(*, hospital, queue_type: str) -> None:
         )
 
 
+def package_lines_for_visit(visit):
+    """Return package purchase lines attached to this visit.
+
+    A normal package admission has its Package-category line on the current
+    visit. A later package-reuse visit points back to that purchase through
+    ``visit.package_source`` instead.
+    """
+    lines = list(
+        visit.visit_services.filter(service__category=Service.CATEGORY_PACKAGE)
+        .select_related("service")
+    )
+    source = getattr(visit, "package_source", None)
+    if source and all(line.pk != source.pk for line in lines):
+        lines.append(source)
+    return lines
+
+
+def package_scope_for_visit(visit):
+    """Return the exact services and drugs a package visit may request.
+
+    ``None`` means the visit is not package-scoped, so ordinary visits keep
+    their existing unrestricted doctor workflow. An empty set inside a scope
+    is intentional: a package with no configured lab tests or drugs must not
+    silently fall back to the hospital-wide catalogue.
+    """
+    package_lines = package_lines_for_visit(visit)
+    if not package_lines:
+        return None
+
+    service_ids = set()
+    drug_ids = set()
+    for package_line in package_lines:
+        service_ids.update(package_line.service.package_services.values_list("pk", flat=True))
+        drug_ids.update(package_line.service.package_drugs.values_list("pk", flat=True))
+    return {
+        "lines": package_lines,
+        "name": package_lines[0].service.name,
+        "service_ids": service_ids,
+        "drug_ids": drug_ids,
+    }
+
+
 def active_package_visit_service(visit, service):
     """The visit's own active Package-category VisitService, if any, whose
     package_services includes `service` -- or None. Falls back to
@@ -158,12 +233,9 @@ def active_package_visit_service(visit, service):
     category -- a package only ever covers the specific services it was
     built with (e.g. Antenatal -> Consultation, CBC, Urinalysis), not "any
     lab test the patient wants"."""
-    for package_line in visit.visit_services.filter(service__category=Service.CATEGORY_PACKAGE).select_related("service"):
+    for package_line in package_lines_for_visit(visit):
         if package_line.service.package_services.filter(pk=service.pk).exists():
             return package_line
-    source = visit.package_source
-    if source and source.service.package_services.filter(pk=service.pk).exists():
-        return source
     return None
 
 
@@ -172,12 +244,9 @@ def active_package_drug(visit, drug):
     drug (admin_dashboard.InventoryItem) via Service.package_drugs instead
     of package_services. Used when a doctor prescribes a drug, to decide
     whether it's free under an active package rather than billed."""
-    for package_line in visit.visit_services.filter(service__category=Service.CATEGORY_PACKAGE).select_related("service"):
+    for package_line in package_lines_for_visit(visit):
         if package_line.service.package_drugs.filter(pk=drug.pk).exists():
             return package_line
-    source = visit.package_source
-    if source and source.service.package_drugs.filter(pk=drug.pk).exists():
-        return source
     return None
 
 
@@ -191,9 +260,7 @@ def package_services_available_on_visit(visit):
     already_added_ids = set(visit.visit_services.values_list("service_id", flat=True))
     available = []
     seen_ids = set()
-    package_lines = list(visit.visit_services.filter(service__category=Service.CATEGORY_PACKAGE).select_related("service"))
-    if visit.package_source_id and visit.package_source not in package_lines:
-        package_lines.append(visit.package_source)
+    package_lines = package_lines_for_visit(visit)
     for package_line in package_lines:
         for included_service in package_line.service.package_services.all():
             if included_service.pk in already_added_ids or included_service.pk in seen_ids:

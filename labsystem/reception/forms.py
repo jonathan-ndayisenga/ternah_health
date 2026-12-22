@@ -338,15 +338,19 @@ class VisitCreateForm(forms.ModelForm):
                 "package_source_visit_service",
                 f"This package expired on {source.package_expires_on:%d %b %Y}.",
             )
-        elif source.service.max_visits:
+        else:
             # Purchase visit counts as visit 1 -- exclude a cancelled reuse
             # visit from the count so a mistaken/undone one doesn't burn a slot.
             # No cap at all when the package's own max_visits is left blank.
             used_visits = 1 + source.reused_by_visits.exclude(status=Visit.STATUS_CANCELLED).count()
-            if used_visits >= source.service.max_visits:
+            try:
+                visit_limit = source.package_enrollment.max_visits
+            except Exception:
+                visit_limit = source.service.max_visits
+            if visit_limit and used_visits >= visit_limit:
                 self.add_error(
                     "package_source_visit_service",
-                    f"This package has already reached its maximum of {source.service.max_visits} visits.",
+                    f"This package has already reached its maximum of {visit_limit} visits.",
                 )
 
         # No service selection here: services are added afterward via

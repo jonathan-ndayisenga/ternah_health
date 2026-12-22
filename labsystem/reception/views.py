@@ -21,11 +21,12 @@ from doctor.models import Consultation, Prescription
 from finance.models import JournalEntry
 from lab.models import LabOrder, LabReport, LabSettings
 from .forms import CompleteVisitForm, PatientForm, QuickDispenseStartForm, VisitCreateForm
-from .models import Invoice, Patient, Payment, QueueEntry, Service, Triage, Visit, VisitService
+from .models import Invoice, PackageEnrollment, Patient, Payment, QueueEntry, Service, Triage, Visit, VisitService
 from .workflow import (
     results_ready_for_reception,
     active_package_visit_service,
     debtor_move_available,
+    ensure_package_enrollment,
     package_expiry_for,
     ensure_pending_queue_entry,
     mark_queue_entries_processed,
@@ -129,6 +130,10 @@ def is_scan_service_category(category):
 
 def queue_types_for_service(service):
     category = normalize_service_category(getattr(service, "category", ""))
+    if category in {service.CATEGORY_PACKAGE, "package"}:
+        # A package admission always starts with a doctor assessment. The
+        # doctor then requests the included lab/scan services and medicines.
+        return [QueueEntry.TYPE_DOCTOR]
     if category in {service.CATEGORY_LAB, "lab"}:
         return [QueueEntry.TYPE_RECEPTION]
     if category in {service.CATEGORY_CONSULTATION, "consultation"}:
@@ -172,6 +177,8 @@ def services_picker_payload(services_queryset):
 
 def queue_reason_for_service(service):
     category = normalize_service_category(getattr(service, "category", ""))
+    if category in {service.CATEGORY_PACKAGE, "package"}:
+        return f"Package admission: {service.name} — doctor assessment required"
     if category in {service.CATEGORY_LAB, "lab"}:
         return f"Initial lab tests: {service.name}"
     if category in {service.CATEGORY_CONSULTATION, "consultation"}:
@@ -1476,12 +1483,16 @@ def visit_create(request, patient_id):
                     notes=f"Follow-up visit linked to completed visit #{visit.parent_visit_id}. No new billing.",
                 )
             elif visit.visit_type == Visit.TYPE_PACKAGE:
-                # No single obvious destination — the patient might need
-                # any of the reused package's included services (lab,
-                # doctor, scan...). Created with zero queue entries;
-                # reception routes it via "Send for..." on the visit page
-                # afterward, same mechanism as same-visit package coverage.
-                pass
+                # A reused package admission begins with a doctor assessment;
+                # the doctor then chooses the included tests and medicines.
+                ensure_pending_queue_entry(
+                    visit=visit,
+                    hospital=hospital,
+                    queue_type=QueueEntry.TYPE_DOCTOR,
+                    reason=f"Package admission: {visit.package_source.service.name} — doctor assessment required",
+                    requested_by=request.user,
+                    notes="Package visit starts in the doctor queue. Only package-included tests and medicines may be requested.",
+                )
             else:
                 lab_requested_by_type = request.POST.get("lab_requested_by_type", "").strip()
                 lab_external_name = request.POST.get("lab_external_requester_name", "").strip()
@@ -1528,6 +1539,14 @@ def visit_create(request, patient_id):
                             reason=queue_reason_for_service(service),
                             requested_by=request.user,
                         )
+
+            package_line = visit.visit_services.filter(
+                service__category=Service.CATEGORY_PACKAGE,
+            ).select_related("service").first()
+            if package_line:
+                ensure_package_enrollment(package_line, created_by=request.user)
+            elif visit.package_source_id:
+                ensure_package_enrollment(visit.package_source, created_by=request.user)
 
             sync_visit_status(visit)
             

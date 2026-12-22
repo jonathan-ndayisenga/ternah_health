@@ -18,6 +18,7 @@
     data-remove-lab-service-url-template="/doctor/visit/{{ visit.pk }}/api/lab-services/__VISIT_SERVICE_ID__/remove/"
     data-default-duration="{{ adjustment_default_duration }}"
     data-is-adjustment-visit="{% if visit.is_adjustment_visit %}true{% else %}false{% endif %}"
+    data-package-restricted="{% if package_restricted %}true{% else %}false{% endif %}"
 >
     <div class="card">
         <h3 class="text-sm font-semibold text-text-main mb-3">Visit Summary</h3>
@@ -64,6 +65,30 @@
         </div>
     </div>
 
+    {% if package_restricted %}
+    <section class="rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-blue-50 p-4 shadow-sm" aria-label="Antenatal Package Scope">
+        <div class="flex items-start gap-3">
+            <div class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-sm font-bold text-white">AP</div>
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="text-sm font-bold text-emerald-950">Antenatal Package Scope</h2>
+                    <span class="inline-flex items-center rounded-full bg-white/80 px-2.5 py-1 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">{{ active_package_name }}</span>
+                </div>
+                <p class="mt-1 text-sm leading-6 text-emerald-900">This patient is on a configured antenatal package. Only the package's included laboratory tests and medicines can be requested from this consultation.</p>
+                <p class="mt-2 text-xs font-semibold text-blue-800">The package starts in Doctor, then routes approved requests to the relevant module.</p>
+            </div>
+        </div>
+    </section>
+    {% if package_enrollment %}
+    <section class="rounded-xl border border-blue-200 bg-blue-50/60 p-4" aria-label="Package progress">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div><p class="text-xs font-bold uppercase tracking-wide text-blue-700">Package progress</p><h2 class="text-lg font-bold text-text-main">Visit {{ package_visit_number }}{% if package_enrollment.max_visits %} of {{ package_enrollment.max_visits }}{% endif %}</h2><p class="text-xs text-text-muted mt-1">Record progress remarks below; all visits will appear in the package report.</p></div>
+            <a href="{% url 'antenatal_package' package_enrollment.pk %}" class="btn btn-secondary btn-sm">Open progress dashboard</a>
+        </div>
+    </section>
+    {% endif %}
+    {% endif %}
+
     {% if visit.is_follow_up_visit %}
     <div class="card border-2 border-blue-200 bg-blue-50" id="follow-up-banner">
         <div class="flex items-start justify-between gap-3 flex-wrap">
@@ -106,17 +131,17 @@
                 <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto_auto] gap-2 items-end">
                     <div class="space-y-2">
                         <div>
-                            <label for="lab-service-search" class="block text-xs font-semibold uppercase tracking-wide text-text-muted mb-1">Search lab service</label>
+                            <label for="lab-service-search" class="block text-xs font-semibold uppercase tracking-wide text-text-muted mb-1">Search lab service{% if package_restricted %} <span class="normal-case tracking-normal text-emerald-700">&middot; Included in package</span>{% endif %}</label>
                             <input id="lab-service-search" type="text" class="form-control" placeholder="Type to narrow the lab services list">
                         </div>
                         <div>
-                            <label for="lab-service-select" class="block text-xs font-semibold uppercase tracking-wide text-text-muted mb-1">Choose service</label>
+                            <label for="lab-service-select" class="block text-xs font-semibold uppercase tracking-wide text-text-muted mb-1">Choose service{% if package_restricted %} <span class="normal-case tracking-normal text-emerald-700">&middot; Included in package</span>{% endif %}</label>
                             <select id="lab-service-select" class="form-control flex-1" aria-label="Choose a lab service to add">
                             </select>
                         </div>
                     </div>
                     <button type="button" id="add-lab-service-btn" class="btn btn-secondary btn-sm whitespace-nowrap">Add Service</button>
-                    <button type="button" id="open-add-service-modal-btn" class="btn btn-secondary btn-sm whitespace-nowrap">Add Other</button>
+                    {% if not package_restricted %}<button type="button" id="open-add-service-modal-btn" class="btn btn-secondary btn-sm whitespace-nowrap">Add Other</button>{% endif %}
                 </div>
                 <div class="rounded-lg border border-gray-200 bg-gray-50 p-3">
                     <p class="text-xs font-semibold uppercase tracking-wide text-text-muted mb-2">Selected to send</p>
@@ -270,7 +295,7 @@
 
         <div class="grid grid-cols-1 lg:grid-cols-5 gap-3">
             <div class="lg:col-span-2">
-                <label for="drug-search-input" class="block text-sm font-semibold text-text-main mb-1">Drug</label>
+                <label for="drug-search-input" class="block text-sm font-semibold text-text-main mb-1">Drug{% if package_restricted %} <span class="text-emerald-700">&middot; Included in package</span>{% endif %}</label>
                 <div class="relative">
                     <input id="drug-search-input" type="text" class="form-control w-full" placeholder="Search stocked drugs as you type" autocomplete="off">
                     <div id="drug-search-results" class="hidden absolute z-20 mt-2 w-full rounded-lg border border-gray-200 bg-white shadow-lg max-h-64 overflow-y-auto"></div>
@@ -294,7 +319,7 @@
                         </option>
                     {% endfor %}
                 </select>
-                <p class="mt-2 text-xs text-text-muted">Click into the search field to browse all stocked drugs, then keep typing to filter the list instantly.</p>
+                <p class="mt-2 text-xs text-text-muted">Click into the search field to browse {% if package_restricted %}the medicines included in this package{% else %}all stocked drugs{% endif %}, then keep typing to filter the list instantly.</p>
             </div>
             <div>
                 <label for="dosage-mg" id="dosage-label" class="block text-sm font-semibold text-text-main mb-1">Dosage</label>
@@ -639,6 +664,14 @@
                     {{ form.treatment }}
                     {% if form.treatment.errors %}<div class="text-xs text-red-600 mt-1">{{ form.treatment.errors }}</div>{% endif %}
                 </div>
+                {% if package_enrollment %}
+                <div class="rounded-lg border border-blue-200 bg-blue-50/50 p-3">
+                    <label for="{{ form.package_remarks.id_for_label }}" class="block text-sm font-semibold text-text-main mb-1">Package progress remarks</label>
+                    {{ form.package_remarks }}
+                    <p class="mt-1 text-xs text-text-muted">These remarks are carried into the whole-package progress timeline and final report.</p>
+                    {% if form.package_remarks.errors %}<div class="text-xs text-red-600 mt-1">{{ form.package_remarks.errors }}</div>{% endif %}
+                </div>
+                {% endif %}
             </div>
         </div>
         {% endif %}
@@ -910,6 +943,7 @@
     const saveServiceButton = document.getElementById('save-service-btn');
     const defaultDuration = parseInt(page.dataset.defaultDuration || '1', 10) || 1;
     const isAdjustmentVisit = page.dataset.isAdjustmentVisit === 'true';
+    const packageRestricted = page.dataset.packageRestricted === 'true';
 
     if (!select || !sendLabRequestButton || !modal || !addServiceForm || !modalMessage) {
       return;
@@ -929,7 +963,7 @@
       }
     }
 
-    if (allServices.length === 0) {
+    if (allServices.length === 0 && !packageRestricted) {
       try {
         const response = await fetch(page.dataset.labServicesUrl);
         if (response.ok) {
@@ -1644,7 +1678,7 @@
       }
       removeSelectedLabService(button.dataset.removeServiceId);
     });
-    openModalButton.addEventListener('click', openModal);
+    openModalButton?.addEventListener('click', openModal);
     closeModalButton.addEventListener('click', closeModal);
     addBillableServiceButton?.addEventListener('click', addBillableService);
     perDayModalClose?.addEventListener('click', () => { pendingPerDayServiceId = null; closePerDayModal(); });

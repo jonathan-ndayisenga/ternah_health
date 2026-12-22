@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
@@ -16,13 +17,23 @@ from accounts.models import User
 from admin_dashboard.models import InventoryBatch, InventoryItem, InventoryTransaction
 from lab.models import LabOrder, LabReport
 from nurse.models import NursingAdmission, NursingCareItem, NurseNote
-from reception.models import QueueEntry, Service, Triage, Visit, VisitService
+from reception.models import (
+    PackageEnrollment,
+    PackageFinalReport,
+    QueueEntry,
+    Service,
+    Triage,
+    Visit,
+    VisitService,
+)
 from reception.workflow import (
     active_package_drug,
     active_package_visit_service,
     close_competing_queue_entries,
     ensure_pending_queue_entry,
     mark_queue_entries_processed,
+    package_scope_for_visit,
+    package_enrollment_for_visit,
     record_admin_override,
     require_admin_override,
     send_to_reception_queue,
@@ -69,6 +80,118 @@ def prescribing_role_required(view_func):
 
 def get_active_hospital(request):
     return getattr(request, "hospital", None) or getattr(request.user, "hospital", None)
+
+
+def _package_progress(enrollment):
+    """Build visit rows and numeric CBC series for the longitudinal screen."""
+    visits = list(enrollment.package_visits().select_related("patient", "hospital"))
+    rows = []
+    series = {"Hemoglobin": [], "WBC": [], "Platelets": []}
+    for number, visit in enumerate(visits, start=1):
+        consultation = Consultation.objects.filter(visit=visit).select_related("created_by").first()
+        values = LabOrder.objects.filter(
+            visit_service__visit=visit,
+            test__name__icontains="cbc",
+            result__isnull=False,
+        ).select_related("result").prefetch_related("result__values")
+        cbc_values = {}
+        for order in values:
+            for value in order.result.values.all():
+                if value.value_num is None:
+                    continue
+                label = (value.label or "").lower()
+                metric = None
+                if "hemoglobin" in label or label.strip() in {"hb", "hgb"}:
+                    metric = "Hemoglobin"
+                elif "white" in label and "cell" in label or label.strip() == "wbc":
+                    metric = "WBC"
+                elif "platelet" in label:
+                    metric = "Platelets"
+                if metric:
+                    numeric = float(value.value_num)
+                    cbc_values[metric] = {"value": numeric, "unit": value.unit}
+                    series[metric].append({
+                        "visit": number,
+                        "date": visit.visit_date.strftime("%d %b"),
+                        "value": numeric,
+                    })
+        rows.append({
+            "number": number,
+            "visit": visit,
+            "consultation": consultation,
+            "remarks": getattr(consultation, "package_remarks", "") if consultation else "",
+            "cbc_values": cbc_values,
+        })
+    return rows, {key: values for key, values in series.items() if values}
+
+
+@doctor_role_required
+@transaction.atomic
+def antenatal_package(request, enrollment_id):
+    hospital = get_active_hospital(request)
+    enrollments = PackageEnrollment.objects.select_related(
+        "patient", "hospital", "package_purchase__service",
+    ).filter(hospital=hospital)
+    enrollment = get_object_or_404(enrollments, pk=enrollment_id)
+    report, _ = PackageFinalReport.objects.get_or_create(enrollment=enrollment)
+    if request.method == "POST":
+        if report.status == PackageFinalReport.STATUS_FINAL:
+            messages.error(request, "This package report is already signed and locked.")
+        else:
+            report.summary = request.POST.get("summary", "").strip()
+            report.recommendations = request.POST.get("recommendations", "").strip()
+            action = request.POST.get("action", "save")
+            if action == "finalize":
+                visits = list(enrollment.package_visits())
+                incomplete = [visit for visit in visits if visit.status != Visit.STATUS_COMPLETED]
+                if enrollment.max_visits and len(visits) < enrollment.max_visits:
+                    messages.error(request, f"Complete all {enrollment.max_visits} package visits before signing this report.")
+                elif incomplete:
+                    messages.error(request, "Every package visit must be completed before the final report is signed.")
+                elif not report.summary:
+                    messages.error(request, "Enter the final clinical summary before signing the report.")
+                else:
+                    report.status = PackageFinalReport.STATUS_FINAL
+                    report.signed_by = request.user
+                    report.signed_at = timezone.now()
+                    enrollment.status = PackageEnrollment.STATUS_COMPLETED
+                    enrollment.completed_at = timezone.now()
+                    enrollment.save(update_fields=["status", "completed_at", "updated_at"])
+                    messages.success(request, "The antenatal package report has been signed and locked.")
+            if not messages.get_messages(request):
+                messages.success(request, "Package report draft saved.")
+            report.save()
+        return redirect("antenatal_package", enrollment_id=enrollment.pk)
+
+    visit_rows, cbc_series = _package_progress(enrollment)
+    return render(request, "doctor/antenatal_package.html", {
+        "active_nav": "doctor",
+        "enrollment": enrollment,
+        "visit_rows": visit_rows,
+        "cbc_series_json": json.dumps(cbc_series),
+        "final_report": report,
+        "can_finalize": (
+            bool(enrollment.max_visits and len(visit_rows) >= enrollment.max_visits)
+            and all(row["visit"].status == Visit.STATUS_COMPLETED for row in visit_rows)
+        ),
+    })
+
+
+@doctor_role_required
+def antenatal_package_print(request, enrollment_id):
+    hospital = get_active_hospital(request)
+    enrollment = get_object_or_404(
+        PackageEnrollment.objects.select_related("patient", "hospital", "package_purchase__service"),
+        pk=enrollment_id, hospital=hospital,
+    )
+    report = PackageFinalReport.objects.filter(enrollment=enrollment).select_related("signed_by").first()
+    visit_rows, cbc_series = _package_progress(enrollment)
+    return render(request, "doctor/antenatal_package_print.html", {
+        "enrollment": enrollment,
+        "visit_rows": visit_rows,
+        "cbc_series_json": json.dumps(cbc_series),
+        "final_report": report,
+    })
 
 
 def resolve_next_url(request, fallback_url):
@@ -346,11 +469,15 @@ def lab_services_api(request):
     if not hospital:
         return JsonResponse({"error": "No hospital associated with your account"}, status=400)
     
-    services = Service.objects.filter(
+    services_qs = Service.objects.filter(
         hospital=hospital,
         category=Service.CATEGORY_LAB,
         is_active=True
-    ).values('id', 'name', 'price').order_by('name')
+    )
+    # This endpoint has no visit_id, so it remains the hospital-wide catalogue
+    # for callers that use it outside a consultation. The consultation page
+    # supplies its package-scoped list directly.
+    services = services_qs.values('id', 'name', 'price').order_by('name')
     
     return JsonResponse(list(services), safe=False)
 
@@ -462,6 +589,29 @@ def send_lab_request_api(request, visit_id):
     missing_ids = [service_id for service_id in service_ids if service_id not in services]
     if missing_ids:
         return JsonResponse({"error": "One or more selected lab services could not be found."}, status=400)
+
+    package_scope = package_scope_for_visit(visit)
+    package_enrollment = package_enrollment_for_visit(visit)
+    package_visit_number = None
+    if package_enrollment:
+        package_visit_ids = list(package_enrollment.package_visits().values_list("pk", flat=True))
+        if visit.pk in package_visit_ids:
+            package_visit_number = package_visit_ids.index(visit.pk) + 1
+    if package_scope:
+        outside_package = [
+            service.name for service in services.values()
+            if service.pk not in package_scope["service_ids"]
+        ]
+        if outside_package:
+            return JsonResponse(
+                {
+                    "error": (
+                        f"This visit is covered by the {package_scope['name']} package. "
+                        f"Only its included tests may be requested: {', '.join(outside_package)}."
+                    )
+                },
+                status=403,
+            )
 
     consultation_request_ids = []
     if consultation:
@@ -718,6 +868,18 @@ def add_prescription_api(request, visit_id):
         hospital=visit.hospital,
         is_active=True,
     )
+
+    package_scope = package_scope_for_visit(visit)
+    if package_scope and drug.pk not in package_scope["drug_ids"]:
+        return JsonResponse(
+            {
+                "error": (
+                    f"This visit is covered by the {package_scope['name']} package. "
+                    f"{drug.name} is not included in that package."
+                )
+            },
+            status=403,
+        )
 
     # Adjustment visits have their own coverage path (covered_by_previous)
     # -- no need to also check for an active package there.
@@ -1086,18 +1248,27 @@ def consultation(request, visit_id):
     prescriptions = list(
         visit.prescriptions.select_related("drug", "dispensed_by", "parent_prescription__drug").order_by("-prescribed_at", "-id")
     )
+    package_scope = package_scope_for_visit(visit)
+    package_restricted = bool(package_scope)
+    package_service_ids = package_scope["service_ids"] if package_scope else None
+    package_drug_ids = package_scope["drug_ids"] if package_scope else None
+    active_package_name = package_scope["name"] if package_scope else ""
+
     existing_lab_service_ids = list(
         VisitService.objects.filter(
             visit=visit,
             service__category=Service.CATEGORY_LAB,
         ).values_list("service_id", flat=True)
     )
-    available_lab_services = list(
-        Service.objects.filter(
+    available_lab_services_qs = Service.objects.filter(
             hospital=visit.hospital,
             category=Service.CATEGORY_LAB,
             is_active=True,
         )
+    if package_restricted:
+        available_lab_services_qs = available_lab_services_qs.filter(pk__in=package_service_ids)
+    available_lab_services = list(
+        available_lab_services_qs
         .exclude(pk__in=existing_lab_service_ids)
         .order_by("name")
         .values("id", "name", "price")
@@ -1119,11 +1290,14 @@ def consultation(request, visit_id):
         .order_by("category", "name")
         .values("id", "name", "price", "category", "is_per_day")
     )
-    available_drugs = list(
-        InventoryItem.objects.filter(
+    available_drugs_qs = InventoryItem.objects.filter(
             hospital=visit.hospital,
             is_active=True,
         )
+    if package_restricted:
+        available_drugs_qs = available_drugs_qs.filter(pk__in=package_drug_ids)
+    available_drugs = list(
+        available_drugs_qs
         .order_by("name")
     )
     pending_lab_services = list(lab_visit_services(visit, performed=False))
@@ -1282,6 +1456,12 @@ def consultation(request, visit_id):
             "available_lab_services": available_lab_services,
             "available_billable_services": available_billable_services,
             "available_drugs": available_drugs,
+            "active_package_name": active_package_name,
+            "package_enrollment": package_enrollment,
+            "package_visit_number": package_visit_number,
+            "package_restricted": package_restricted,
+            "package_included_test_count": len(package_service_ids or ()),
+            "package_included_drug_count": len(package_drug_ids or ()),
             "pending_lab_services": pending_lab_services,
             "completed_lab_services": completed_lab_services,
             "scan_reports": scan_reports,

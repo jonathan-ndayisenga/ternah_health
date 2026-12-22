@@ -19,7 +19,7 @@ class ConsultationForm(forms.ModelForm):
 
     class Meta:
         model = Consultation
-        fields = ["signs_symptoms", "diagnosis", "treatment", "follow_up_date", "outcome", "outcome_notes"]
+        fields = ["signs_symptoms", "diagnosis", "treatment", "package_remarks", "follow_up_date", "outcome", "outcome_notes"]
         labels = {"follow_up_date": "Follow-up / review date", "outcome": "Visit outcome", "outcome_notes": "Outcome details"}
         widgets = {
             "outcome": forms.Select(attrs={"class": "form-control"}),
@@ -27,6 +27,7 @@ class ConsultationForm(forms.ModelForm):
             "signs_symptoms": forms.Textarea(attrs={"rows": 4, "class": "form-control"}),
             "diagnosis": forms.Textarea(attrs={"rows": 4, "class": "form-control"}),
             "treatment": forms.Textarea(attrs={"rows": 4, "class": "form-control"}),
+            "package_remarks": forms.Textarea(attrs={"rows": 3, "class": "form-control", "placeholder": "Progress notes for the package episode"}),
             "follow_up_date": forms.DateInput(attrs={"type": "date", "class": "form-control"}),
         }
 

@@ -477,8 +477,8 @@ class HospitalServiceForm(forms.ModelForm):
         self.fields["package_services"].help_text = (
             "Only meaningful for category=Package. The exact service(s) this package includes "
             "(e.g. Antenatal → Consultation, CBC, Urinalysis, Obstetric Ultrasound). A visit with "
-            "this package billed can be sent for any of these — nothing billed extra for them — "
-            "services not on this list still bill normally even if a similar one is covered."
+            "this package starts in the Doctor queue; included services route to their normal module "
+            "and are covered by the package. Doctor-requested tests outside this list are blocked."
         )
         package_drugs_qs = (
             InventoryItem.objects.filter(
@@ -496,7 +496,8 @@ class HospitalServiceForm(forms.ModelForm):
         self.fields["package_drugs"].help_text = (
             "Only meaningful for category=Package. Specific pharmacy drug(s) this package "
             "includes, free for whatever quantity/duration the doctor prescribes (e.g. Antenatal "
-            "→ Folic Acid, Ferrous Sulphate). Drugs not on this list still bill normally."
+            "→ Folic Acid, Ferrous Sulphate). Drugs not on this list cannot be prescribed from "
+            "the package consultation."
         )
         self.fields["max_visits"].required = False
         self.fields["max_visits"].label = "Maximum Visits"

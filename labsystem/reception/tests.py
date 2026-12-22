@@ -23,7 +23,7 @@ from doctor.models import Consultation, Prescription
 from lab.models import LabReport
 from lab.views import send_report_results_to_doctor
 from reception.forms import VisitCreateForm
-from reception.models import Patient, Payment, QueueEntry, Service, Visit, VisitService
+from reception.models import PackageEnrollment, Patient, Payment, QueueEntry, Service, Visit, VisitService
 from reception.workflow import ensure_pending_queue_entry, package_expiry_for
 
 
@@ -2259,6 +2259,13 @@ class PackageServiceBillingTests(TestCase):
 
         visit = Visit.objects.get(patient=self.patient)
         self.assertEqual(visit.total_amount, Decimal("150000"))
+        self.assertTrue(
+            QueueEntry.objects.filter(
+                visit=visit,
+                queue_type=QueueEntry.TYPE_DOCTOR,
+                processed=False,
+            ).exists()
+        )
 
         consult_line = VisitService.objects.get(visit=visit, service=self.consultation)
         self.assertTrue(consult_line.covered_by_package)
@@ -2268,6 +2275,24 @@ class PackageServiceBillingTests(TestCase):
         package_line = VisitService.objects.get(visit=visit, service=self.antenatal)
         self.assertFalse(package_line.covered_by_package)
         self.assertEqual(package_line.billing_label, "150000.00")
+        self.assertTrue(PackageEnrollment.objects.filter(package_purchase=package_line).exists())
+
+    def test_package_enrollment_snapshots_the_visit_limit(self):
+        self.antenatal.max_visits = 9
+        self.antenatal.validity_months = 12
+        self.antenatal.save(update_fields=["max_visits", "validity_months"])
+        response = self.client.post(
+            reverse("visit_create", args=[self.patient.pk]),
+            {"visit_type": Visit.TYPE_NORMAL, "services": [str(self.antenatal.pk)], "notes": ""},
+        )
+        self.assertEqual(response.status_code, 302)
+        package_line = VisitService.objects.get(visit__patient=self.patient, service=self.antenatal)
+        enrollment = PackageEnrollment.objects.get(package_purchase=package_line)
+        self.assertEqual(enrollment.max_visits, 9)
+        self.antenatal.max_visits = 12
+        self.antenatal.save(update_fields=["max_visits"])
+        enrollment.refresh_from_db()
+        self.assertEqual(enrollment.max_visits, 9)
 
     def test_a_similarly_categorized_service_not_on_the_included_list_still_bills_normally(self):
         """Urinalysis is Lab, same category as the included CBC -- but it's
@@ -2478,7 +2503,10 @@ class PackageVisitReuseTests(TestCase):
         self.assertEqual(reuse_visit.parent_visit_id, source_visit.pk)
         self.assertEqual(reuse_visit.total_amount, Decimal("0"))
         self.assertEqual(reuse_visit.visit_services.count(), 0)
-        self.assertEqual(reuse_visit.queue_entries.count(), 0)
+        self.assertEqual(
+            reuse_visit.queue_entries.filter(queue_type=QueueEntry.TYPE_DOCTOR, processed=False).count(),
+            1,
+        )
 
         send_response = self.client.post(
             reverse("visit_send_to_module", args=[reuse_visit.pk]), {"service_id": self.consultation.pk},

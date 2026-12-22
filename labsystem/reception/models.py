@@ -621,6 +621,22 @@ class Service(models.Model):
     def __str__(self):
         return f"{self.name} ({self.hospital.name})"
 
+    @property
+    def routing_module_label(self):
+        """Human-readable destination used when configuring a package.
+
+        Queue creation remains centralized in reception.views, but the
+        package builder needs to explain the same category-to-module rule to
+        an administrator before the package is saved.
+        """
+        return {
+            self.CATEGORY_PACKAGE: "Doctor (package admission)",
+            self.CATEGORY_CONSULTATION: "Doctor",
+            self.CATEGORY_LAB: "Laboratory",
+            self.CATEGORY_TRIAGE: "Nursing",
+            self.CATEGORY_SCAN: "Sonography",
+        }.get(self.category, "Reception / other")
+
 
 class VisitService(models.Model):
     REQUESTED_BY_SELF = "self"
@@ -722,6 +738,84 @@ class VisitService(models.Model):
                 return f"{name} — {self.external_requester_facility}"
             return name
         return ""
+
+
+class PackageEnrollment(models.Model):
+    """One longitudinal episode for a package purchase."""
+
+    STATUS_ACTIVE = "active"
+    STATUS_COMPLETED = "completed"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = [
+        (STATUS_ACTIVE, "Active"),
+        (STATUS_COMPLETED, "Completed"),
+        (STATUS_CANCELLED, "Cancelled"),
+    ]
+
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="package_enrollments")
+    hospital = models.ForeignKey(Hospital, on_delete=models.CASCADE, related_name="package_enrollments")
+    package_purchase = models.OneToOneField(
+        VisitService, on_delete=models.PROTECT, related_name="package_enrollment",
+    )
+    package_name = models.CharField(max_length=100)
+    max_visits = models.PositiveIntegerField(null=True, blank=True)
+    started_on = models.DateField()
+    expires_on = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_ACTIVE)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="package_enrollments_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-started_on", "-id"]
+
+    def __str__(self):
+        return f"{self.package_name} — {self.patient.name}"
+
+    def package_visits(self):
+        return Visit.objects.filter(
+            models.Q(pk=self.package_purchase.visit_id) | models.Q(package_source=self.package_purchase),
+        ).exclude(status=Visit.STATUS_CANCELLED).order_by("visit_date", "pk")
+
+    @property
+    def visit_count(self):
+        return self.package_visits().count()
+
+    @property
+    def remaining_visits(self):
+        if not self.max_visits:
+            return None
+        return max(self.max_visits - self.visit_count, 0)
+
+
+class PackageFinalReport(models.Model):
+    """The signed, package-wide clinical conclusion."""
+
+    STATUS_DRAFT = "draft"
+    STATUS_FINAL = "final"
+    STATUS_CHOICES = [(STATUS_DRAFT, "Draft"), (STATUS_FINAL, "Final / Signed")]
+
+    enrollment = models.OneToOneField(PackageEnrollment, on_delete=models.CASCADE, related_name="final_report")
+    summary = models.TextField(blank=True)
+    recommendations = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_DRAFT)
+    signed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="package_reports_signed",
+    )
+    signed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Final report — {self.enrollment}"
 
 
 class QueueEntry(models.Model):

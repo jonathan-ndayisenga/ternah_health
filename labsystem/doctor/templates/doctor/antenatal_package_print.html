@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Antenatal Final Report — {{ enrollment.patient.name }}{% endblock %}
+{% block print_header %}{% endblock %}
+{% block extra_css %}{% include "partials/print_report_base.html" %}{% endblock %}
+{% block content %}
+<div class="no-print mb-4 flex gap-2"><button class="btn btn-primary" onclick="window.print()">Print / Save as PDF</button><a class="btn btn-secondary" href="{% url 'antenatal_package' enrollment.pk %}">Back to progress</a></div>
+<div class="report-block">
+    <div class="flex items-start justify-between gap-4 border-b pb-3"><div><h1 class="text-2xl font-bold text-text-main">{{ enrollment.hospital.name }}</h1><p class="text-sm text-text-muted">Antenatal Care Package — Final Report</p></div><div class="text-right text-sm"><strong>{{ enrollment.package_name }}</strong><br>{{ enrollment.patient.name }}<br>Started {{ enrollment.started_on|date:"d M Y" }}</div></div>
+    <h2 class="report-section-heading">Package overview</h2><div class="report-head-grid"><div><div class="report-field-label">Patient</div><div class="report-field-value">{{ enrollment.patient.name }}</div></div><div><div class="report-field-label">Package visits</div><div class="report-field-value">{{ visit_rows|length }}{% if enrollment.max_visits %} of {{ enrollment.max_visits }}{% endif %}</div></div><div><div class="report-field-label">Status</div><div class="report-field-value">{{ enrollment.get_status_display }}</div></div></div>
+    <h2 class="report-section-heading">Clinical progress</h2><div style="height:65mm;"><canvas id="printCbcChart" aria-label="CBC progress chart"></canvas></div>
+    <table><thead><tr><th>Visit</th><th>Date</th><th>Status</th><th>Hemoglobin</th><th>WBC</th><th>Platelets</th></tr></thead><tbody>{% for row in visit_rows %}<tr><td>{{ row.number }}</td><td>{{ row.visit.visit_date|date:"d M Y" }}</td><td>{{ row.visit.get_status_display }}</td><td>{% with item=row.cbc_values.Hemoglobin %}{% if item %}{{ item.value }} {{ item.unit }}{% else %}—{% endif %}{% endwith %}</td><td>{% with item=row.cbc_values.WBC %}{% if item %}{{ item.value }} {{ item.unit }}{% else %}—{% endif %}{% endwith %}</td><td>{% with item=row.cbc_values.Platelets %}{% if item %}{{ item.value }} {{ item.unit }}{% else %}—{% endif %}{% endwith %}</td></tr>{% endfor %}</tbody></table>
+    <h2 class="report-section-heading">Final clinical summary</h2><div class="report-note-box" style="white-space:pre-line;">{{ final_report.summary|default:"Draft report — not yet signed." }}</div>
+    <h2 class="report-section-heading">Recommendations</h2><div class="report-note-box" style="white-space:pre-line;">{{ final_report.recommendations|default:"—" }}</div>
+    <div class="sig-block"><div><strong>Doctor</strong><div class="sig-line">{% if final_report.signed_by %}{{ final_report.signed_by.get_full_name|default:final_report.signed_by.username }}{% else %}Doctor signature{% endif %}</div></div><div><strong>Date signed</strong><div class="sig-line">{% if final_report.signed_at %}{{ final_report.signed_at|date:"d M Y H:i" }}{% else %}Signature and date{% endif %}</div></div></div>
+    {% include "partials/print_footer.html" with hospital=enrollment.hospital %}
+</div>
+{{ cbc_series_json|json_script:"print-cbc-data" }}
+<script>(function(){const c=document.getElementById('printCbcChart'),n=document.getElementById('print-cbc-data');if(!c||!n||typeof Chart==='undefined')return;const d=JSON.parse(n.textContent||'{}'),labels=[...new Set(Object.values(d).flat().map(x=>`Visit ${x.visit}`))],colours={Hemoglobin:'#059669',WBC:'#2563eb',Platelets:'#d97706'};new Chart(c,{type:'line',data:{labels,datasets:Object.entries(d).map(([label,v])=>({label,data:labels.map(x=>{const a=v.find(i=>`Visit ${i.visit}`===x);return a?a.value:null}),borderColor:colours[label]||'#475569',tension:.25,spanGaps:true}))},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'}}}})})();</script>
+{% endblock %}

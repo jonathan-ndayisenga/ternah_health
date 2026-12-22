@@ -1473,6 +1473,7 @@ def package_services_picker_payload(services_queryset):
             "id": service.pk,
             "name": service.name,
             "category_display": service.get_category_display(),
+            "module_label": service.routing_module_label,
             "price": str(service.price),
         }
         for service in services_queryset

@@ -1329,6 +1329,11 @@ def patient_delete(request, patient_id):
     linked_visits = Visit.objects.filter(patient=patient)
     linked_reports = LabReport.objects.filter(visit__patient=patient)
     linked_consultations = Consultation.objects.filter(visit__patient=patient)
+    linked_package_enrollments = PackageEnrollment.objects.filter(patient=patient)
+    linked_package_reports = PackageEnrollment.objects.filter(
+        patient=patient,
+        final_report__isnull=False,
+    )
     # LabOrder.visit_service uses on_delete=PROTECT -- deliberately, so a
     # phlebotomy/reception "remove this service" click can't silently
     # destroy real released results. But this whole view is already the
@@ -1362,6 +1367,8 @@ def patient_delete(request, patient_id):
                 "lab_report_count": linked_reports.count(),
                 "lab_order_count": linked_lab_orders.count(),
                 "consultation_count": linked_consultations.count(),
+                "package_enrollment_count": linked_package_enrollments.count(),
+                "package_final_report_count": linked_package_reports.count(),
                 "journal_entry_count": linked_journal_entries.count(),
                 "cash_transaction_count": linked_cash_transactions.count(),
             }
@@ -1369,6 +1376,10 @@ def patient_delete(request, patient_id):
             linked_lab_orders.delete()  # cascades to LabResult/ResultValue
             linked_cash_transactions.delete()
             linked_journal_entries.delete()  # cascades to JournalLine
+            # PackageEnrollment.package_purchase protects its VisitService
+            # during ordinary edits. This audited hard-delete explicitly
+            # removes the enrollment first; its final report cascades with it.
+            linked_package_enrollments.delete()
             patient_id_value = patient.pk
             patient_name = patient.name
             patient.delete()
@@ -1400,6 +1411,8 @@ def patient_delete(request, patient_id):
                 f"This is a hard delete — it cannot be undone. It will remove {linked_visits.count()} visit(s), "
                 f"{linked_consultations.count()} consultation(s), {linked_reports.count()} linked lab report(s), "
                 f"{linked_lab_orders.count()} lab order(s) (including released results), "
+                f"{linked_package_enrollments.count()} package enrollment(s) and "
+                f"{linked_package_reports.count()} package final report(s), "
                 f"{linked_journal_entries.count()} journal entr(y/ies), and {linked_cash_transactions.count()} "
                 "cash transaction(s) — the patient's entire financial trail included."
             ),
@@ -1415,6 +1428,16 @@ def patient_delete(request, patient_id):
 def visit_create(request, patient_id):
     hospital = get_active_hospital(request)
     patient = get_object_or_404(Patient, pk=patient_id, hospital=hospital)
+
+    requested_package = None
+    requested_package_id = request.GET.get("package", "")
+    if requested_package_id.isdigit():
+        requested_package = PackageEnrollment.objects.filter(
+            pk=requested_package_id,
+            patient=patient,
+            hospital=hospital,
+            status=PackageEnrollment.STATUS_ACTIVE,
+        ).select_related("package_purchase__service").first()
 
     if request.method == "POST":
         form = VisitCreateForm(request.POST, hospital=hospital, patient=patient)
@@ -1578,7 +1601,13 @@ def visit_create(request, patient_id):
             return redirect("reception_dashboard")
         messages.error(request, "Please fix the visit details below.")
     else:
-        form = VisitCreateForm(hospital=hospital, patient=patient)
+        initial = {}
+        if requested_package:
+            initial = {
+                "visit_type": Visit.TYPE_PACKAGE,
+                "package_source_visit_service": requested_package.package_purchase_id,
+            }
+        form = VisitCreateForm(hospital=hospital, patient=patient, initial=initial)
 
     return render(
         request,
@@ -1593,6 +1622,7 @@ def visit_create(request, patient_id):
             "edit_mode": False,
             "phlebotomy_enabled": _phlebotomy_enabled_for(hospital),
             "services_json": services_picker_payload(form.fields["services"].queryset),
+            "active_package_enrollment": requested_package,
         },
     )
 
@@ -1656,7 +1686,15 @@ def visit_edit(request, visit_id):
             visit.total_amount = form.calculate_total()
             visit.save()
 
-            visit.visit_services.all().delete()
+            # A purchased package may have a PackageEnrollment pointing at
+            # its VisitService row.  Keep that purchase line in place: the
+            # enrollment is the durable record of the package episode and its
+            # PROTECT relation must not be bypassed by reception editing.
+            package_lines = list(
+                visit.visit_services.filter(service__category=Service.CATEGORY_PACKAGE)
+            )
+            package_line_ids = {line.pk for line in package_lines}
+            visit.visit_services.exclude(pk__in=package_line_ids).delete()
             visit.queue_entries.filter(processed=False).delete()
 
             if visit.visit_type == Visit.TYPE_FOLLOW_UP:
@@ -1675,7 +1713,14 @@ def visit_edit(request, visit_id):
                 # anything else in this same batch checks whether it's
                 # covered by one — same rule visit_create applies.
                 covering_package_by_service_id = {}
-                services = list(form.cleaned_data["services"])
+                for package_line in package_lines:
+                    for included_service in package_line.service.package_services.all():
+                        covering_package_by_service_id.setdefault(included_service.pk, package_line)
+
+                services = [
+                    service for service in form.cleaned_data["services"]
+                    if service.pk not in {line.service_id for line in package_lines}
+                ]
                 ordered_services = sorted(services, key=lambda s: s.category != Service.CATEGORY_PACKAGE)
                 for service in ordered_services:
                     visit_service_kwargs = {
@@ -2484,6 +2529,11 @@ def patient_visits(request, patient_id):
     """Display all visits for a specific patient with edit/delete/view options."""
     hospital = get_active_hospital(request)
     patient = get_object_or_404(Patient, pk=patient_id, hospital=hospital)
+    active_package_enrollment = PackageEnrollment.objects.filter(
+        patient=patient,
+        hospital=hospital,
+        status=PackageEnrollment.STATUS_ACTIVE,
+    ).select_related("package_purchase__service").order_by("-started_on", "-id").first()
     
     # Get all visits for the patient with related data
     visits = (
@@ -2573,6 +2623,7 @@ def patient_visits(request, patient_id):
             "selected_row": selected_row,
             "selected_visit_id": selected_row["visit"].pk if selected_row else None,
             "receipt_overlay_src": receipt_overlay_src,
+            "active_package_enrollment": active_package_enrollment,
         },
     )
 

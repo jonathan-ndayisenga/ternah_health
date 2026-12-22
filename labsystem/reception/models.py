@@ -189,7 +189,7 @@ class Visit(models.Model):
         (TYPE_NORMAL, "Normal Visit"),
         (TYPE_FOLLOW_UP, "Follow-up"),
         (TYPE_ADJUSTMENT, "Adjustment Visit (Medication Swap)"),
-        (TYPE_PACKAGE, "Package Visit"),
+        (TYPE_PACKAGE, "Antenatal Package Follow-up"),
     ]
 
     STATUS_IN_PROGRESS = "in_progress"

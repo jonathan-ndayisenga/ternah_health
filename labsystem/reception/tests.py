@@ -1676,6 +1676,48 @@ class AdminOverridePolicyTests(TestCase):
         self.assertFalse(Patient.objects.filter(pk=self.patient.pk).exists())
         self.assertFalse(LabOrder.objects.filter(visit_service=lab_visit_service).exists())
 
+    def test_hospital_admin_can_delete_patient_with_package_enrollment(self):
+        from reception.models import PackageFinalReport
+
+        package_service = Service.objects.create(
+            hospital=self.hospital,
+            name="Antenatal Care Package",
+            category=Service.CATEGORY_PACKAGE,
+            price=Decimal("150000.00"),
+        )
+        package_purchase = VisitService.objects.create(
+            visit=self.visit,
+            service=package_service,
+            price_at_time=package_service.price,
+        )
+        enrollment = PackageEnrollment.objects.create(
+            patient=self.patient,
+            hospital=self.hospital,
+            package_purchase=package_purchase,
+            package_name=package_service.name,
+            started_on=timezone.localdate(),
+        )
+        final_report = PackageFinalReport.objects.create(
+            enrollment=enrollment,
+            status=PackageFinalReport.STATUS_FINAL,
+            summary="Package completed.",
+            signed_at=timezone.now(),
+        )
+
+        self.client.force_login(self.admin_user)
+        response = self.client.post(
+            reverse("patient_delete", args=[self.patient.pk]),
+            {"admin_reason": "Duplicate registration created in error.", "next": reverse("patient_list")},
+            follow=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "ProtectedError")
+        self.assertFalse(Patient.objects.filter(pk=self.patient.pk).exists())
+        self.assertFalse(VisitService.objects.filter(pk=package_purchase.pk).exists())
+        self.assertFalse(PackageEnrollment.objects.filter(pk=enrollment.pk).exists())
+        self.assertFalse(PackageFinalReport.objects.filter(pk=final_report.pk).exists())
+
     def test_delete_patient_is_a_hard_delete_of_the_financial_trail_too(self):
         """The patient explicitly asked for a hard delete "regardless of
         what is attached" -- including money. JournalEntry/JournalLine and

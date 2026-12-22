@@ -140,12 +140,12 @@
         </div>
 
         <div id="package-visit-panel" class="card hidden border-2 border-emerald-200 bg-emerald-50">
-            <h3 class="text-sm font-semibold text-text-main mb-3">Package Reuse Details</h3>
+            <h3 class="text-sm font-semibold text-text-main mb-3">Antenatal Package Follow-up</h3>
             <p class="text-sm text-text-muted mb-4">Only allowed for a package already bought on a completed, fully paid, unexpired previous visit — and only while it's still within its visit limit and validity period (set per-package under Services). No new billing here — after creating this visit, use "Send for..." on the visit page to route the patient into any of the package's included services, free.</p>
             <div>
-                <label for="{{ form.package_source_visit_service.id_for_label }}" class="block text-sm font-semibold text-text-main mb-1">Package Purchase</label>
+                <label for="{{ form.package_source_visit_service.id_for_label }}" class="block text-sm font-semibold text-text-main mb-1">Active antenatal package</label>
                 {{ form.package_source_visit_service }}
-                <p class="mt-1 text-xs text-text-muted">Choose which earlier package purchase this visit reuses.</p>
+                {% if active_package_enrollment %}<p class="mt-1 text-xs font-semibold text-emerald-700">{{ active_package_enrollment.visit_count }} of {{ active_package_enrollment.max_visits|default:"unlimited" }} visits used · {{ active_package_enrollment.remaining_visits|default:"unlimited" }} remaining.</p>{% else %}<p class="mt-1 text-xs text-text-muted">Choose the patient's completed package purchase.</p>{% endif %}
                 {% for error in form.package_source_visit_service.errors %}<div class="text-xs text-red-600 mt-1">{{ error }}</div>{% endfor %}
             </div>
         </div>
@@ -512,7 +512,7 @@
         packagePanel.classList.toggle('hidden', !isPackage);
         servicesFieldset.classList.toggle('hidden', isAdjustment || isFollowUp || isPackage);
         if (submitButton && !{{ edit_mode|yesno:"true,false" }}) {
-            submitButton.textContent = isAdjustment ? 'Create Adjustment Visit' : (isFollowUp ? 'Create Follow-Up Visit' : (isPackage ? 'Create Package Visit' : 'Create Visit and Queue'));
+            submitButton.textContent = isAdjustment ? 'Create Adjustment Visit' : (isFollowUp ? 'Create Follow-Up Visit' : (isPackage ? 'Create Antenatal Follow-up' : 'Create Visit and Queue'));
         }
         updateAdjustmentSummary();
     }

@@ -35,6 +35,23 @@
 {% endif %}
 <div class="space-y-6">
 
+    {% if active_package_enrollment %}
+    <section class="rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-blue-50 p-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+                <p class="text-xs font-bold uppercase tracking-wide text-emerald-700">Active antenatal package</p>
+                <h2 class="mt-1 text-lg font-bold text-text-main">{{ active_package_enrollment.package_name }}</h2>
+                <p class="mt-1 text-sm text-text-muted">{{ active_package_enrollment.visit_count }}{% if active_package_enrollment.max_visits %} of {{ active_package_enrollment.max_visits }}{% endif %} visits used · {% if active_package_enrollment.remaining_visits is None %}unlimited visits remaining{% else %}{{ active_package_enrollment.remaining_visits }} visit{{ active_package_enrollment.remaining_visits|pluralize }} remaining{% endif %}</p>
+            </div>
+            {% if active_package_enrollment.remaining_visits is None or active_package_enrollment.remaining_visits > 0 %}
+            <a href="{% url 'visit_create' patient.pk %}?package={{ active_package_enrollment.pk }}" class="btn btn-primary">Open antenatal follow-up</a>
+            {% else %}
+            <span class="rounded-full bg-white px-3 py-2 text-xs font-bold text-emerald-800 ring-1 ring-emerald-200">Package visits complete</span>
+            {% endif %}
+        </div>
+    </section>
+    {% endif %}
+
     <!-- Patient Bio Header -->
     <div class="card bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200">
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-6">

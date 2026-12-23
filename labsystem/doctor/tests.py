@@ -153,7 +153,7 @@ class DoctorWorkflowTests(TestCase):
         data.update(overrides)
         return data
 
-    def test_antenatal_progress_reads_released_backfilled_cbc_without_release_timestamp(self):
+    def test_antenatal_progress_reads_released_cbc_without_release_timestamp(self):
         from doctor.views import _package_progress
         from lab.models import LabOrder, LabResult, OrderStage, ResultType, ResultValue, ServiceCategory, LabTest
         from reception.models import PackageEnrollment
@@ -194,7 +194,6 @@ class DoctorWorkflowTests(TestCase):
             test=cbc_test,
             hospital=self.hospital,
             stage=OrderStage.RELEASED,
-            legacy_report_id=987654,
         )
         result = LabResult.objects.create(order=order, result_type=ResultType.PARAMETER_PANEL)
         ResultValue.objects.create(

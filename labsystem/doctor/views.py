@@ -112,8 +112,6 @@ def _package_progress(enrollment):
             visit_service__visit=visit,
             stage=OrderStage.RELEASED,
             result__isnull=False,
-        ).filter(
-            Q(result__released_at__isnull=False) | Q(legacy_report_id__isnull=False),
         ).select_related("result").prefetch_related("result__values")
         cbc_values = {}
         for order in values:

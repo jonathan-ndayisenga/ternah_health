@@ -2,14 +2,19 @@
 
 {% block title %}{{ dashboard_title }} - Lumina{% endblock %}
 {% block page_title %}{{ dashboard_title }}{% endblock %}
-{% block page_subtitle %}Please confirm this action before the record is removed.{% endblock %}
+{% block page_subtitle %}{% if deactivation_action %}Confirm that this service should stop being offered for new work.{% else %}Please confirm this action before the record is removed.{% endif %}{% endblock %}
 
 {% block content %}
 <div class="space-y-6">
     <div class="card max-w-2xl">
         <h3 class="text-lg font-semibold text-text-main mb-2">{{ dashboard_title }}</h3>
         <p class="text-text-muted mb-4">{{ dashboard_intro }}</p>
-        <p class="text-text-main mb-2">You are about to remove <strong>{{ object_label }}</strong>{% if object_type %} from the {{ object_type }} records{% endif %}.</p>
+        {% if deactivation_action %}
+            <p class="text-text-main mb-2">You are about to deactivate <strong>{{ object_label }}</strong>.</p>
+            <p class="text-text-muted mb-4">It will no longer be available for new visits, but existing patient visits, invoices, and billing history will remain intact.</p>
+        {% else %}
+            <p class="text-text-main mb-2">You are about to remove <strong>{{ object_label }}</strong>{% if object_type %} from the {{ object_type }} records{% endif %}.</p>
+        {% endif %}
         {% if danger_note %}
             <p class="text-red-600 font-medium mb-4">{{ danger_note }}</p>
         {% endif %}

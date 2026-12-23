@@ -221,7 +221,11 @@
                             <td class="px-4 py-3 text-sm">
                                 <div class="flex gap-2 flex-wrap">
                                     <a href="{% url 'edit_service' service.pk %}" class="btn btn-secondary btn-sm">Edit</a>
-                                    <a href="{% url 'delete_service' service.pk %}" class="btn btn-danger btn-sm">Delete</a>
+                                    {% if service.is_active %}
+                                    <a href="{% url 'delete_service' service.pk %}" class="btn btn-danger btn-sm">Deactivate</a>
+                                    {% else %}
+                                    <span class="text-xs text-text-muted self-center">Inactive</span>
+                                    {% endif %}
                                 </div>
                             </td>
                         </tr>

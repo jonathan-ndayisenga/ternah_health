@@ -711,6 +711,52 @@ class PackageServiceCatalogTests(TestCase):
         self.assertIn(self.consultation, queryset)
 
 
+class ServiceDeactivationTests(TestCase):
+    """Services are retired without deleting clinical or billing history."""
+
+    def setUp(self):
+        from reception.models import Patient, Service, Visit, VisitService
+
+        self.Patient = Patient
+        self.Visit = Visit
+        self.VisitService = VisitService
+        self.User = get_user_model()
+        self.hospital = Hospital.objects.create(name="Service Deactivation Hospital", subdomain="service-deactivation")
+        self.admin_user = self.User.objects.create_user(
+            username="servicedeactivationadmin", password="StrongPass123!",
+            role=self.User.ROLE_HOSPITAL_ADMIN, hospital=self.hospital,
+        )
+        self.client.force_login(self.admin_user)
+        self.service = Service.objects.create(
+            hospital=self.hospital, name="Syphilis RPR", category=Service.CATEGORY_LAB, price=Decimal("10000"),
+        )
+        self.patient = Patient.objects.create(hospital=self.hospital, name="Phionah Ainembabazi", age="25YRS", sex="F")
+        self.visit = Visit.objects.create(patient=self.patient, hospital=self.hospital)
+        self.visit_service = VisitService.objects.create(
+            visit=self.visit, service=self.service, price_at_time=self.service.price,
+        )
+
+    def test_service_deactivation_preserves_historical_visit_service(self):
+        response = self.client.post(reverse("delete_service", args=[self.service.pk]))
+
+        self.assertRedirects(response, reverse("manage_services"))
+        self.service.refresh_from_db()
+        self.assertFalse(self.service.is_active)
+        self.assertTrue(self.VisitService.objects.filter(pk=self.visit_service.pk).exists())
+        self.assertEqual(self.VisitService.objects.get(pk=self.visit_service.pk).service_id, self.service.pk)
+        messages_text = " ".join(str(message) for message in response.wsgi_request._messages)
+        self.assertIn("deactivated", messages_text)
+        self.assertIn("history were preserved", messages_text)
+
+    def test_service_confirmation_uses_deactivation_language(self):
+        response = self.client.get(reverse("delete_service", args=[self.service.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Deactivate Service")
+        self.assertContains(response, "existing patient visits, invoices, and billing history will remain intact")
+        self.assertNotContains(response, "You are about to remove")
+
+
 class HospitalReportsHubTests(TestCase):
     """Hospital Management -> Reports links out to each module's own
     report -- confirms the Clinical Performance card only appears when the

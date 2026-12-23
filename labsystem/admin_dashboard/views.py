@@ -1567,21 +1567,26 @@ def delete_service(request, service_id):
     service = hospital_owned_or_404(Service, request, pk=service_id)
     if request.method == "POST":
         service_name = service.name
-        service.delete()
-        messages.success(request, f"Service '{service_name}' deleted.")
+        service.is_active = False
+        service.save(update_fields=["is_active"])
+        messages.success(
+            request,
+            f"Service '{service_name}' was deactivated. Existing patient visits, invoices, and history were preserved.",
+        )
         return redirect("manage_services")
 
     context = hospital_admin_context(
         request,
         "hospital_services",
-        "Delete Service",
-        "Remove this service definition if it is no longer needed.",
+        "Deactivate Service",
+        "Stop this service from being selected for new work while preserving all historical patient and billing records.",
     )
     context.update(
         {
             "object_label": service.name,
             "object_type": "service",
-            "confirm_label": "Delete Service",
+            "confirm_label": "Deactivate Service",
+            "deactivation_action": True,
             "cancel_url": "manage_services",
         }
     )

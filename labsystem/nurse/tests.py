@@ -570,6 +570,33 @@ class TriageReachesTheDoctorTests(TestCase):
         self._nurse_saves("Triage requested", "triage_to_doctor")
         self.assertVitalsShown(self._doctor_page())
 
+    def test_existing_doctor_triage_is_prefilled_for_nurse_review(self):
+        from reception.models import Triage
+
+        Triage.objects.create(
+            visit=self.visit,
+            recorded_by=self.doctor,
+            updated_by=self.doctor,
+            weight_kg="61.5",
+            bp_systolic=128,
+            bp_diastolic=82,
+            pulse=77,
+        )
+        entry = self.QueueEntry.objects.create(
+            hospital=self.hospital,
+            visit=self.visit,
+            queue_type=self.QueueEntry.TYPE_NURSE,
+            reason="Doctor requested nursing review",
+        )
+
+        self.client.force_login(self.nurse)
+        response = self.client.get(reverse("perform_nursing", args=[entry.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(str(response.context["triage_form"]["weight_kg"].value()), "61.50")
+        self.assertEqual(response.context["triage_form"]["bp_systolic"].value(), 128)
+        self.assertContains(response, "you do not need to enter it again")
+
     def test_nursing_care_sent_back_with_a_note(self):
         self._nurse_saves("IV fluids", "back_to_doctor", notes="Given fluids")
         self.assertVitalsShown(self._doctor_page())

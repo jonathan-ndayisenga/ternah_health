@@ -987,6 +987,29 @@ class ReceptionVisitFormTests(TestCase):
         self.assertContains(response, 'id="services-data"', html=False)
         self.assertContains(response, "Start typing, then click a result")
 
+    def test_visit_create_updates_weight_and_age_when_staff_edits_them(self):
+        consultation = Service.objects.get(name="Consultation")
+
+        response = self.client.post(
+            reverse("visit_create", args=[self.patient.pk]),
+            {
+                "visit_type": Visit.TYPE_NORMAL,
+                "services": [str(consultation.pk)],
+                "weight_kg": "11.50",
+                "age_value": "1",
+                "age_unit": "MTH",
+                "notes": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        visit = Visit.objects.filter(patient=self.patient).latest("id")
+        self.patient.refresh_from_db()
+        self.assertEqual(visit.weight_kg, Decimal("11.50"))
+        self.assertEqual(self.patient.weight_kg, Decimal("11.50"))
+        self.assertEqual(self.patient.age, "1MTH")
+        self.assertIsNotNone(self.patient.date_of_birth)
+
     def test_reception_can_create_adjustment_visit_without_billable_services(self):
         original_visit = Visit.objects.create(
             patient=self.patient,

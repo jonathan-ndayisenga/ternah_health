@@ -133,6 +133,7 @@
                 <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
                     <div class="flex items-start justify-between gap-3 flex-wrap mb-3">
                         <h4 class="text-sm font-semibold text-text-main">Vital Signs (Triage)</h4>
+                        {% if triage_complete %}<p class="mt-1 text-xs text-emerald-700">Triage is already recorded for this visit. Review it and change only if needed; you do not need to enter it again.</p>{% endif %}
                         <p class="text-xs text-text-muted">Weight and blood pressure are required before saving the nursing note.</p>
                     </div>
                     {{ triage_form.non_field_errors }}

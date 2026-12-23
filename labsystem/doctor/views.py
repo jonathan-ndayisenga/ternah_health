@@ -1367,6 +1367,11 @@ def consultation(request, visit_id):
                     triage_obj.recorded_by = request.user
                 triage_obj.updated_by = request.user
                 triage_obj.save()
+                if triage_obj.weight_kg is not None:
+                    visit.weight_kg = triage_obj.weight_kg
+                    visit.save(update_fields=["weight_kg"])
+                    visit.patient.weight_kg = triage_obj.weight_kg
+                    visit.patient.save(update_fields=["weight_kg"])
 
             if form.cleaned_data.get("send_to_nurse"):
                 close_competing_queue_entries(visit, QueueEntry.TYPE_NURSE)

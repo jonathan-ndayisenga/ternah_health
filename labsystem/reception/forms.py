@@ -216,6 +216,24 @@ class VisitCreateForm(forms.ModelForm):
             "placeholder": "e.g. 65.5",
         }),
     )
+    age_value = forms.DecimalField(
+        required=False,
+        min_value=0,
+        max_digits=5,
+        decimal_places=2,
+        label="Age",
+        widget=forms.NumberInput(attrs={
+            "class": "form-control",
+            "step": "0.01",
+            "placeholder": "e.g. 1",
+        }),
+    )
+    age_unit = forms.ChoiceField(
+        required=False,
+        choices=AGE_UNIT_CHOICES,
+        label="Age unit",
+        widget=forms.Select(attrs={"class": "form-control"}),
+    )
 
     class Meta:
         model = Visit
@@ -234,6 +252,16 @@ class VisitCreateForm(forms.ModelForm):
         # Pre-fill weight from patient record when creating a new visit
         if not self.instance.pk and self.patient and self.patient.weight_kg:
             self.fields["weight_kg"].initial = self.patient.weight_kg
+        if self.patient and not self.is_bound:
+            age_value, age_unit = split_age(self.patient.age)
+            if age_value:
+                normalized_unit = {
+                    "YEAR": "YRS", "YEARS": "YRS", "MONTH": "MTH", "MONTHS": "MTH",
+                    "WEEK": "WKS", "WEEKS": "WKS", "DAY": "DAYS", "DAYS": "DAYS",
+                }.get(age_unit, age_unit)
+                if normalized_unit in dict(AGE_UNIT_CHOICES):
+                    self.fields["age_value"].initial = age_value
+                    self.fields["age_unit"].initial = normalized_unit
         if hospital is not None:
             self.fields["services"].queryset = Service.objects.filter(
                 hospital=hospital, is_active=True
@@ -422,6 +450,10 @@ class VisitCreateForm(forms.ModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
+        age_value = cleaned_data.get("age_value")
+        age_unit = cleaned_data.get("age_unit")
+        if (age_value is None) != (not age_unit):
+            raise forms.ValidationError("Enter both the patient's age and age unit, or leave both unchanged.")
         visit_type = cleaned_data.get("visit_type") or Visit.TYPE_NORMAL
         if visit_type == Visit.TYPE_ADJUSTMENT:
             cleaned_data = self._clean_adjustment_visit(cleaned_data)

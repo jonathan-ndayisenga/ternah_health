@@ -21,7 +21,7 @@ from doctor.models import Consultation, Prescription
 from finance.models import JournalEntry
 from lab.models import LabOrder, LabReport, LabSettings
 from .forms import CompleteVisitForm, PatientForm, QuickDispenseStartForm, VisitCreateForm
-from .models import Invoice, PackageEnrollment, Patient, Payment, QueueEntry, Service, Triage, Visit, VisitService
+from .models import Invoice, PackageEnrollment, Patient, Payment, QueueEntry, Service, Triage, Visit, VisitService, estimate_birth_date
 from .workflow import (
     results_ready_for_reception,
     active_package_visit_service,
@@ -1479,6 +1479,15 @@ def visit_create(request, patient_id):
             if form.cleaned_data.get("weight_kg"):
                 patient.weight_kg = form.cleaned_data["weight_kg"]
                 patient.save(update_fields=["weight_kg"])
+
+            if "age_value" in form.changed_data or "age_unit" in form.changed_data:
+                age_value = form.cleaned_data.get("age_value")
+                age_unit = form.cleaned_data.get("age_unit")
+                if age_value is not None and age_unit:
+                    age_string = f"{age_value.normalize():f}{age_unit}"
+                    patient.age = age_string
+                    patient.date_of_birth = estimate_birth_date(age_value, age_unit, timezone.localdate())
+                    patient.save(update_fields=["age", "date_of_birth"])
 
             services = list(form.cleaned_data["services"])
             if visit.visit_type == Visit.TYPE_ADJUSTMENT:

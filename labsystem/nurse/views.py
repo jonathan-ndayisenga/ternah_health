@@ -115,6 +115,11 @@ def perform_nursing(request, queue_entry_id):
                 triage_obj.recorded_by = request.user
             triage_obj.updated_by = request.user
             triage_obj.save()
+            if triage_obj.weight_kg is not None:
+                visit.weight_kg = triage_obj.weight_kg
+                visit.save(update_fields=["weight_kg"])
+                visit.patient.weight_kg = triage_obj.weight_kg
+                visit.patient.save(update_fields=["weight_kg"])
 
         if triage_form.is_valid() and (triage_only_action or note_form.is_valid()):
             nurse_note = None
@@ -183,6 +188,7 @@ def perform_nursing(request, queue_entry_id):
                         "triage_form": triage_form,
                         "form": note_form,
                         "triage": triage_obj,
+                        "triage_complete": triage_obj.is_complete(),
                         "prescriptions": prescriptions,
                     },
                 )
@@ -222,6 +228,7 @@ def perform_nursing(request, queue_entry_id):
             "triage_form": triage_form,
             "form": note_form,
             "triage": triage_obj,
+            "triage_complete": triage_obj.is_complete(),
             "prescriptions": prescriptions,
         },
     )

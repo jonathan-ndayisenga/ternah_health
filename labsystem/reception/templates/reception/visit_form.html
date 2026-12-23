@@ -50,6 +50,18 @@
             <p class="mt-1 text-xs text-text-muted">Update if the patient's weight has changed since their last visit. This is saved on the visit record for tracking over time.</p>
             {% for error in form.weight_kg.errors %}<div class="text-xs text-red-600 mt-1">{{ error }}</div>{% endfor %}
         </div>
+        <div class="mt-4 grid grid-cols-[minmax(0,10rem)_minmax(0,10rem)] gap-3 max-w-md">
+            <div>
+                <label for="{{ form.age_value.id_for_label }}" class="block text-sm font-semibold text-text-main mb-1">Age</label>
+                {{ form.age_value }}
+            </div>
+            <div>
+                <label for="{{ form.age_unit.id_for_label }}" class="block text-sm font-semibold text-text-main mb-1">Unit</label>
+                {{ form.age_unit }}
+            </div>
+        </div>
+        {% for error in form.non_field_errors %}<div class="text-xs text-red-600 mt-1">{{ error }}</div>{% endfor %}
+        <p class="mt-1 text-xs text-text-muted">Update age only when the patient's recorded age has changed. The system stores an approximate date of birth so age continues to advance automatically.</p>
     </div>
 
     {% if not edit_mode %}
